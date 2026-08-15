@@ -1,0 +1,18 @@
+# vision_server 설정 — 관제측 추론 (기획서 6.4·6.5 준용)
+
+server:
+  host: "192.168.0.10"        # 이 서버가 대시보드에서 보이는 주소 (image_url 생성용)
+  port: 8001
+
+c2:
+  alerts_url: "http://127.0.0.1:8000/internal/alerts"   # 같은 PC의 c2_server
+
+inference:
+  backend: ultralytics         # ultralytics(PDF 확정 · ⚠AGPL) | onnx(자체 학습)
+  model_path: models/yolov8n.pt
+  device: cpu                  # 관제 PC에 NVIDIA GPU 있으면 "cuda"
+  imgsz: 640
+  conf_threshold: 0.5          # 경보 승격 임계 (기획서 6.4)
+  alert_cooldown_sec: 10.0     # 같은 위협 유형 중복 억제
+  class_map:                   # 모델 라벨 → ThreatType (기획서 6.2)
+    person: PERSON             # WEAPON은 TARC-V_model_training 학습 완료 후 추가

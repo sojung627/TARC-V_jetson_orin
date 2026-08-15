@@ -1,0 +1,16 @@
+{
+  "name": "tarc-v-c2-server",
+  "version": "0.1.0",
+  "description": "TARC-V C2 백엔드 — REST API + WebSocket 브릿지 + DB 영속화 (기획서 2.1·8장)",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "init-db": "node src/db.js --init"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "express": "^4.19.2",
+    "ws": "^8.18.0"
+  }
+}

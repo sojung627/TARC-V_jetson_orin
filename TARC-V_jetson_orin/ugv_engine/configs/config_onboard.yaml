@@ -1,0 +1,75 @@
+# TARC-V ugv_engine — ★온보드 추론 프리셋 (Jetson Orin Nano판 — 이 판의 주력)
+#   실행: python3 main.py --config configs/config_onboard.yaml
+#   기본판(config.yaml — 관제측 추론)과의 차이는 vision 절뿐이다.
+#
+# Orin GPU(CUDA) 추론이라 imgsz 640 · 10 FPS가 현실 범위 — Wi-Fi 두절 중
+# 탐지 공백(기획서 11장 ⑤)을 실질적으로 메운다. 최적화 다음 단계는 TensorRT
+# 변환 (TARC-V_model_training/scripts/export_model.py 참고).
+# ⚠ultralytics는 AGPL — 자체 학습 모델(onnx 백엔드) 완성 시 교체 권장.
+
+robot:
+  robot_id: 1
+
+runtime:
+  target_hw: "Jetson Orin Nano Developer Kit"
+  target_os: "JetPack 6.x (Ubuntu 22.04) + ROS 2 Humble"
+  python_version: "3.10"
+
+camera:
+  model: "미기록"
+  device_id: 0
+  gst_pipeline: ""             # CSI 카메라 예시는 config.yaml 주석 참고
+  width_px: 1280
+  height_px: 720
+  fourcc: mjpg
+  recovery_timeout_sec: 3.0
+  recovery_retry_sec: 2.0
+
+nav:
+  max_speed_mps: 0.5
+  waypoint_reach_radius_m: 0.3
+  patrol_loop: true
+  home_x_m: 0.0
+  home_y_m: 0.0
+
+teleop:
+  deadman_timeout_sec: 0.5
+  max_linear_mps: 0.5
+  max_angular_rps: 1.5
+
+failsafe:
+  link_timeout_sec: 3.0
+  battery_return_pct: 25
+  battery_stop_pct: 10
+  battery_source: dummy
+  dummy_start_pct: 100
+  dummy_drain_pct_per_min: 0.0
+
+vision:
+  onboard_enabled: true        # ★이 판의 유일한 정체성 — 기체 자체 추론 ON
+  backend: ultralytics         # ⚠AGPL — 자체 학습 모델(onnx) 완성 시 교체 권장
+  model_path: models/weights/yolov8n.pt   # scripts/download_weights.py가 받는다
+  device: cuda                 # Orin GPU
+  imgsz: 640
+  infer_fps: 10
+  conf_threshold: 0.5
+  alert_cooldown_sec: 10.0
+  class_map:
+    person: PERSON
+
+comms:
+  c2_host: "192.168.0.10"
+  c2_port: 8000
+  vision_port: 8001
+  webrtc_signal_url: "http://192.168.0.10:8889/tarc/whip"  # WHIP — media_server(MediaMTX)
+  telemetry_hz: 5
+  frame_send_fps: 5            # 온보드 켜도 프레임 채널은 유지 — 관제측 교차 검증
+  jpeg_quality: 80
+
+logging:
+  level: INFO
+  console_level: WARNING
+  save_dir: logs
+
+maps:
+  save_dir: maps

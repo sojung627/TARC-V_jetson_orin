@@ -1,0 +1,15 @@
+# TARC-V 미디어 서버 설정 — MediaMTX (MIT 라이선스, 단일 바이너리)
+# 기획서 2.1의 "WebRTC Media Server(영상 전담 — API 경로와 분리)" 블록 구현.
+# 같은 스트림을 3가지 방식으로 동시 제공한다 (2026-08-14 결정 — 둘 다 열어둠):
+#   · 송출(로봇):   WHIP  http://<이PC>:8889/tarc/whip   ← ugv_engine video_streamer
+#   · 시청(저지연): WHEP  http://<이PC>:8889/tarc        ← C2 LiveView·사이트 (≤1초)
+#   · 시청(범용):   HLS   http://<이PC>:8888/tarc        ← 사이트·안드로이드/iOS (3~10초)
+# 실행: ./run_media_server.sh  (바이너리 수령법은 스크립트가 안내)
+
+paths:
+  tarc:                  # 스트림 이름 — 엔진 comms.webrtc_signal_url·뷰어 URL과 일치
+    source: publisher    # WHIP로 들어온 송출을 소스로 사용
+
+# ⚠외부(인터넷) 공개 전 인증 필수 — 정찰 영상이다. LAN 데모 단계라 기본은
+#   무인증. 공개 시 MediaMTX 버전에 맞는 인증 설정을 켤 것 (README.md 3절 —
+#   authInternalUsers로 송출용/시청용 계정 분리).

@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- TARC-V 시청 페이지 — 사이트·앱(WebView 후보)의 공용 뷰어 골격.
+     WHEP(저지연 ≤1초)과 HLS(범용 3~10초)를 한 페이지에서 선택한다.
+     이 파일 하나만 아무 정적 서버(또는 파일 직접 열기)로 배포하면 된다.
+     ※안드로이드/iOS 앱 형태는 미정(2026-08-14) — WebView로 이 페이지를 감싸는
+       경로를 1순위 후보로 두고 만들었다. -->
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TARC-V LIVE</title>
+  <style>
+    body { font-family: sans-serif; background: #070a12; color: #dde3f0;
+           margin: 0; padding: 16px; }
+    video { width: 100%; max-width: 960px; background: #000; border-radius: 8px; }
+    button, input { font-size: 15px; padding: 6px 12px; margin-right: 8px; }
+    #status { color: #8892aa; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h2>TARC-V 실시간 영상</h2>
+  <div>
+    미디어 서버 주소:
+    <input id="host" size="18" placeholder="예: 192.168.0.10" />
+    <button onclick="playWhep()">저지연 시청 (WHEP)</button>
+    <button onclick="playHls()">범용 시청 (HLS)</button>
+  </div>
+  <p id="status">주소 입력 후 시청 방식을 고르세요 — CQB 모드에서만 송출된다 (기획서 4.3)</p>
+  <video id="video" autoplay playsinline muted controls></video>
+
+  <script>
+    const videoEl = document.getElementById("video");
+    const statusEl = document.getElementById("status");
+    const hostEl = document.getElementById("host");
+    hostEl.value = location.hostname && location.hostname !== "" ? location.hostname : "";
+    let pc = null;
+
+    function setStatus(text) { statusEl.textContent = text; }
+
+    // WHEP — WebRTC 표준 시청 (MediaMTX :8889). 지연 1초 미만.
+    async function playWhep() {
+      cleanup();
+      const url = `http://${hostEl.value}:8889/tarc/whep`;
+      try {
+        pc = new RTCPeerConnection();
+        pc.addTransceiver("video", { direction: "recvonly" });
+        pc.ontrack = (e) => { videoEl.srcObject = e.streams[0]; };
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/sdp" },
+          body: pc.localDescription.sdp,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status} — 송출 중인지 확인 (CQB 모드?)`);
+        await pc.setRemoteDescription({ type: "answer", sdp: await res.text() });
+        setStatus(`WHEP 시청 중 — ${url}`);
+      } catch (err) { setStatus(`WHEP 실패: ${err.message}`); }
+    }
+
+    // HLS — 범용 시청 (MediaMTX :8888). 지연 3~10초.
+    //   iOS/Safari는 HLS 네이티브 재생. 그 외 브라우저는 MediaMTX 내장
+    //   재생 페이지(주소만 열면 됨)를 쓴다 — 외부 JS(hls.js) 의존을 피했다.
+    function playHls() {
+      cleanup();
+      const m3u8 = `http://${hostEl.value}:8888/tarc/index.m3u8`;
+      if (videoEl.canPlayType("application/vnd.apple.mpegurl")) {
+        videoEl.src = m3u8;
+        videoEl.play();
+        setStatus(`HLS 시청 중 — ${m3u8}`);
+      } else {
+        const page = `http://${hostEl.value}:8888/tarc`;
+        setStatus(`이 브라우저는 HLS 네이티브 미지원 — 내장 재생 페이지를 새 탭으로 엽니다: ${page}`);
+        window.open(page, "_blank");
+      }
+    }
+
+    function cleanup() {
+      if (pc) { pc.close(); pc = null; }
+      videoEl.srcObject = null;
+      videoEl.removeAttribute("src");
+    }
+  </script>
+</body>
+</html>

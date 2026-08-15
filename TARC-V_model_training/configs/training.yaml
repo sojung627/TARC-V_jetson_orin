@@ -1,0 +1,40 @@
+# TARC-V 탐지 학습 설정 — 단일 출처 (엔진 config.yaml 원칙 준용)
+
+classes:                     # 최종 클래스 — ThreatType(기획서 6.2)과 동일 문자열
+  - PERSON
+  - WEAPON
+
+# 원천 데이터셋 라벨 → 최종 클래스 매핑 (merge_coco_datasets.py가 사용)
+#   왼쪽: 원천 셋의 카테고리명(소문자 비교) / 오른쪽: 최종 클래스
+#   매핑에 없는 라벨의 어노테이션은 버린다
+label_aliases:
+  person: PERSON
+  people: PERSON
+  pedestrian: PERSON
+  pistol: WEAPON
+  gun: WEAPON
+  handgun: WEAPON
+  rifle: WEAPON
+  knife: WEAPON
+  weapon: WEAPON
+
+paths:
+  raw_dir: datasets/raw          # 원본 셋 (셋별 하위 폴더, Roboflow COCO 포맷)
+  coco_dir: datasets/raw/coco2017  # COCO 2017 원본 (prepare_coco_person.py 입력)
+  merged_dir: datasets/merged    # 병합 결과 — 학습 입력
+  output_dir: runs/rfdetr        # 학습 산출물
+
+prepare_coco_person:
+  max_train_images: 15000        # COCO person 이미지 서브샘플 상한 (전체 6.4만 — 디스크·시간 절충)
+  max_valid_images: 2000
+
+train:
+  variant: base                  # base | nano | small | medium (rfdetr 버전에 따라 가용 상이)
+  epochs: 30
+  batch_size: 8                  # RTX 5080 16GB 기준 — OOM 시 4로
+  grad_accum_steps: 2
+  lr: 0.0001
+
+evaluate:
+  iou_threshold: 0.5
+  dark_v_threshold: 60           # HSV V 평균이 이 미만이면 "저조도" 슬라이스 (0~255)
