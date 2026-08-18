@@ -8,8 +8,17 @@ import os
 import yaml
 
 # 최상위 필수 절 — 하나라도 빠지면 기동 거부
-REQUIRED_SECTIONS = ("robot", "camera", "nav", "teleop", "failsafe",
-                     "vision", "comms", "logging")
+REQUIRED_SECTIONS = (
+    "robot",
+    "camera",
+    "nav",
+    "teleop",
+    "failsafe",
+    "loadcell",
+    "vision",
+    "comms",
+    "logging",
+)
 
 # (절, 키, 하한, 상한) — 범위를 벗어나면 기동 거부. 단위 접미사는 기획서 6.1
 RANGE_RULES = (

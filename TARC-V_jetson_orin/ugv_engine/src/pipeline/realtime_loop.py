@@ -26,6 +26,7 @@ from src.navigation.ros_runtime import RosRuntime
 from src.navigation.slam_interface import SlamInterface
 from src.navigation.teleop_controller import TeleopController
 from src.safety.battery_reader import create_battery_reader
+from src.sensors.loadcell_reader import create_loadcell_reader
 from src.safety.failsafe import FailsafeAction, FailsafeMonitor
 from src.utils.logger import get_logger
 
@@ -151,6 +152,7 @@ def run_pipeline(config):
     ros = state.register(RosRuntime().start())
     _start_camera_with_retry(config, state)
     battery = create_battery_reader(config, ros)
+    loadcell = create_loadcell_reader(config)
     failsafe = FailsafeMonitor(config)
     mission = MissionManager()
     state.mission = mission
@@ -163,9 +165,12 @@ def run_pipeline(config):
         return {
             "robot_id": robot_id,
             "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "x": pose[0], "y": pose[1], "yaw": pose[2],
+            "x": pose[0],
+            "y": pose[1],
+            "yaw": pose[2],
             "status": mission.current_status,
             "battery_level": round(battery.read_pct()),
+            "loadcell_kg": round(loadcell.read_kg(), 3),
         }
 
     telemetry = state.register(TelemetrySender(config, _state_snapshot).start())

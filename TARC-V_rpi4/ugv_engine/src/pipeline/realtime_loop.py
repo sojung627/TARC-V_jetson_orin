@@ -240,17 +240,46 @@ def run_pipeline(config):
 
     # --- C2 명령 → 상태기 (기획서 8.2) ---
     def _on_mission_start(mission_type, mission_id, map_id, waypoints):
+        """C2 임무 시작 명령 처리"""
+
+        # PATROL은 이동할 waypoint가 최소 1개는 있어야 한다.
+        if mission_type == MissionType.PATROL and not waypoints:
+            logger.warning(
+                "PATROL 시작 거부 — waypoint가 없습니다. "
+                "map_id=%r mission_id=%r",
+                map_id,
+                mission_id,
+            )
+            return
+
         pending["waypoints"] = waypoints
         pending["map_id"] = map_id
         mission.mission_id = mission_id
-        target = (RobotStatus.PATROL if mission_type == MissionType.PATROL
-                  else RobotStatus.CQB)
-        mission.request_mode(target)
+
+        target = (
+            RobotStatus.PATROL
+            if mission_type == MissionType.PATROL
+            else RobotStatus.CQB
+        )
+    mission.request_mode(target)
 
     command.on_mission_start(_on_mission_start)
     command.on_mode_change(lambda mode: mission.request_mode(mode))
     command.on_cmd_vel(teleop.apply_cmd_vel)
     command.start()
+    
+    # def _on_mission_start(mission_type, mission_id, map_id, waypoints):
+    #     pending["waypoints"] = waypoints
+    #     pending["map_id"] = map_id
+    #     mission.mission_id = mission_id
+    #     target = (RobotStatus.PATROL if mission_type == MissionType.PATROL
+    #               else RobotStatus.CQB)
+    #     mission.request_mode(target)
+
+    # command.on_mission_start(_on_mission_start)
+    # command.on_mode_change(lambda mode: mission.request_mode(mode))
+    # command.on_cmd_vel(teleop.apply_cmd_vel)
+    # command.start()
 
     # --- 감독 루프 (10Hz) — 페일세이프·데드맨·RETURN 도달 판정 ---
     def _supervisor():

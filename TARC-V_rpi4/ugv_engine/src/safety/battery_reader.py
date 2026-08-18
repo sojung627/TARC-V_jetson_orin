@@ -29,15 +29,41 @@ class DummyBatteryReader:
 
 
 class RosBatteryReader:
-    """ROS /battery_state(sensor_msgs/BatteryState) 구독 — 실기용 자리.
-
-    TODO(실기): 배터리 회로 확정 후 ros_runtime에 구독 추가하고 여기서 최신값을
-    돌려준다. 확정 전에는 생성만 해도 예외 — 실수로 실기 없이 못 켜게.
-    """
+    """ROS BatteryState 값을 RosRuntime에서 읽어 사용하는 실기용 Reader."""
 
     def __init__(self, ros_runtime):
-        raise NotImplementedError(
-            "battery_source: ros는 배터리 회로 확정 후 구현 (docs/TODO.md)")
+        if ros_runtime is None:
+            raise ValueError("RosBatteryReader에는 ros_runtime이 필요합니다.")
+
+        self._ros_runtime = ros_runtime
+        self._last_valid_pct = 100.0
+
+    def read_pct(self):
+        """최신 배터리 잔량을 0~100 범위로 반환한다.
+
+        아직 BatteryState가 한 번도 들어오지 않았다면
+        마지막 정상값을 유지한다.
+        """
+
+        battery_pct = self._ros_runtime.latest_battery_pct()
+
+        if battery_pct is None:
+            return self._last_valid_pct
+
+        self._last_valid_pct = max(0.0, min(100.0, battery_pct))
+        return self._last_valid_pct
+
+
+# class RosBatteryReader:
+#     """ROS /battery_state(sensor_msgs/BatteryState) 구독 — 실기용 자리.
+
+#     TODO(실기): 배터리 회로 확정 후 ros_runtime에 구독 추가하고 여기서 최신값을
+#     돌려준다. 확정 전에는 생성만 해도 예외 — 실수로 실기 없이 못 켜게.
+#     """
+
+#     def __init__(self, ros_runtime):
+#         raise NotImplementedError(
+#             "battery_source: ros는 배터리 회로 확정 후 구현 (docs/TODO.md)")
 
 
 def create_battery_reader(config, ros_runtime=None):

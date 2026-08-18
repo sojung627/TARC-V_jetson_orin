@@ -22,6 +22,8 @@ class RosRuntime:
         self._executor_thread = None
         self._cmd_vel_pub = None
         self._latest_odom = None      # (x, y, yaw) — odom 콜백이 갱신
+        self._latest_battery_pct = None
+        self._battery_lock = threading.Lock()
         self._odom_lock = threading.Lock()
         try:
             import rclpy  # noqa: F401
@@ -39,11 +41,13 @@ class RosRuntime:
         import rclpy
         from geometry_msgs.msg import Twist
         from nav_msgs.msg import Odometry
+        from sensor_msgs.msg import BatteryState
 
         rclpy.init()
         self._node = rclpy.create_node(self._node_name)
         self._cmd_vel_pub = self._node.create_publisher(Twist, "cmd_vel", 10)
         self._node.create_subscription(Odometry, "odom", self._on_odom, 10)
+        self._node.create_subscription(BatteryState, "battery_state", self._on_battery_state, 10)
         self._executor_thread = threading.Thread(
             target=rclpy.spin, args=(self._node,), daemon=True)
         self._executor_thread.start()
@@ -63,6 +67,30 @@ class RosRuntime:
         with self._odom_lock:
             self._latest_odom = (msg.pose.pose.position.x,
                                  msg.pose.pose.position.y, yaw)
+
+    # 추가 - 터틀봇 토픽명 다르면 에러 뜸 수정 필요
+    def _on_battery_state(self, msg):
+        """ROS BatteryState의 percentage를 0~100 값으로 보관한다."""
+
+        percentage = float(msg.percentage)
+
+        # sensor_msgs/BatteryState.percentage는 일반적으로 0.0~1.0 범위다.
+        if percentage < 0.0:
+            return
+
+        battery_pct = max(0.0, min(100.0, percentage * 100.0))
+
+        with self._battery_lock:
+            self._latest_battery_pct = battery_pct
+
+
+    # 추가 - 터틀봇 토픽명 다르면 에러 뜸 수정 필요
+    def latest_battery_pct(self):
+        """최신 배터리 잔량(0~100). 아직 수신하지 못했으면 None."""
+
+        with self._battery_lock:
+            return self._latest_battery_pct
+            
 
     def latest_odom(self):
         """최신 (x, y, yaw) — 아직 odom이 없으면 None."""

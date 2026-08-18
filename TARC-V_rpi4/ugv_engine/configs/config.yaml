@@ -40,6 +40,19 @@ failsafe:
   battery_source: dummy        # dummy | ros — ⚠배터리 측정 회로 미확정 (docs/TODO.md)
   dummy_start_pct: 100
   dummy_drain_pct_per_min: 0.0 # 0 = 고정. 페일세이프 리허설 시 올려서 강제 유발
+  
+# 추가
+loadcell:
+  source: dummy
+  dummy_value_kg: 0.0
+
+  # 실제 장비 연결 후 확정
+  data_pin: null
+  clock_pin: null
+
+  # calibration 후 확정
+  tare_offset: 0.0
+  scale_ratio: 1.0
 
 vision:                        # 온보드 추론 — 이 판(통신판)은 꺼짐: 탐지는 관제측
   onboard_enabled: false       #   vision_server가 수행 (PDF 확정 — 기획서 2.1)
