@@ -5,8 +5,9 @@ run_pipeline(config) 한 번으로:
 을 조립·기동하고 PipelineState를 돌려준다. 감독 루프(10Hz)가 페일세이프 판정·
 데드맨·RETURN 도달 판정을 잇는다.
 
-모드별 채널 정책 (기획서 3.2):
-  PATROL → 프레임 채널 ON · WebRTC OFF · teleop OFF · (온보드 추론 ON — 켠 경우)
+모드별 채널 정책 (기획서 3.2 + 2026-08-18 앱 연동 결정):
+  PATROL → 프레임 채널 ON · WebRTC ON(comms.patrol_video_enabled — 앱 상시 참관,
+           끄면 기획서 원안대로 OFF) · teleop OFF · (온보드 추론 ON — 켠 경우)
   CQB    → 프레임 채널 OFF · WebRTC ON · teleop ON
   RETURN/IDLE/ERROR → 채널 전부 OFF, 주행 취소
 """
@@ -26,7 +27,6 @@ from src.navigation.ros_runtime import RosRuntime
 from src.navigation.slam_interface import SlamInterface
 from src.navigation.teleop_controller import TeleopController
 from src.safety.battery_reader import create_battery_reader
-from src.sensors.loadcell_reader import create_loadcell_reader
 from src.safety.failsafe import FailsafeAction, FailsafeMonitor
 from src.utils.logger import get_logger
 
@@ -152,7 +152,6 @@ def run_pipeline(config):
     ros = state.register(RosRuntime().start())
     _start_camera_with_retry(config, state)
     battery = create_battery_reader(config, ros)
-    loadcell = create_loadcell_reader(config)
     failsafe = FailsafeMonitor(config)
     mission = MissionManager()
     state.mission = mission
@@ -162,15 +161,13 @@ def run_pipeline(config):
 
     def _state_snapshot():
         pose = slam.get_pose() or (None, None, None)
+        battery_pct = battery.read_pct()   # ros 소스는 첫 수신 전 None (DB 컬럼 nullable)
         return {
             "robot_id": robot_id,
             "ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "x": pose[0],
-            "y": pose[1],
-            "yaw": pose[2],
+            "x": pose[0], "y": pose[1], "yaw": pose[2],
             "status": mission.current_status,
-            "battery_level": round(battery.read_pct()),
-            "loadcell_kg": round(loadcell.read_kg(), 3),
+            "battery_level": None if battery_pct is None else round(battery_pct),
         }
 
     telemetry = state.register(TelemetrySender(config, _state_snapshot).start())
@@ -198,11 +195,14 @@ def run_pipeline(config):
             onboard.is_active = False
 
     def _enter_patrol(prev):
-        video.stop_stream()
         teleop.is_active = False
         frame_sender.set_active(True)
         if onboard:
             onboard.is_active = True
+        if config["comms"].get("patrol_video_enabled", False):
+            video.start_stream()   # 앱 상시 참관 (2026-08-18 결정 — 모듈 독스트링)
+        else:
+            video.stop_stream()
         nav.start_patrol(pending["waypoints"])
 
     def _enter_cqb(prev):
@@ -245,6 +245,12 @@ def run_pipeline(config):
 
     # --- C2 명령 → 상태기 (기획서 8.2) ---
     def _on_mission_start(mission_type, mission_id, map_id, waypoints):
+        # 빈 경로 PATROL 거부 — c2_server 가드의 2차 방어 (2026-08-18).
+        # 통과시키면 상태만 PATROL인 채 제자리에 머무는 반쪽 임무가 된다
+        if mission_type == MissionType.PATROL and not waypoints:
+            logger.error("PATROL 시작 거부 — 웨이포인트 없음 (map_id=%s). "
+                         "C2에서 경로 저장(POST /api/waypoints) 후 재시도", map_id)
+            return
         pending["waypoints"] = waypoints
         pending["map_id"] = map_id
         mission.mission_id = mission_id

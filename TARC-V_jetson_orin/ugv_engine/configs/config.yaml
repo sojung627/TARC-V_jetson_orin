@@ -1,5 +1,5 @@
 # TARC-V ugv_engine 설정 — 모든 튜닝값의 단일 출처 (기획서 3장 원칙 ② : 하드코딩 금지)
-# ★타깃: Jetson Orin Nano Developer Kit — 통신(관제측 추론) 기본판
+# ★타깃: TurtleBot3 + Jetson Orin Nano — 통신(관제측 추론) 기본판 (2026-08-18 확정)
 #   온보드 추론판은 configs/config_onboard.yaml — Jetson은 온보드가 주력 (GPU)
 #   초기값은 전부 추후 실측 보정 대상 (기획서 6.5)
 
@@ -7,12 +7,16 @@ robot:
   robot_id: 1                  # DB Robots.robot_id와 일치 (기획서 7.1)
 
 runtime:                       # env_report 대조용 타깃 명세 — 시작 로그에서 실측과 비교
-  target_hw: "Jetson Orin Nano Developer Kit"
+  target_hw: "TurtleBot3 Burger + Jetson Orin Nano Developer Kit"  # 확정 (기획서 0.2)
   target_os: "JetPack 6.x (Ubuntu 22.04) + ROS 2 Humble"
   python_version: "3.10"
+  nav_sensor: "lidar_lds02"    # 항법 센서 — TB3 LDS-02(2D LiDAR, 실물 확인 확정),
+                               #   Jetson USB 연결·/scan (export LDS_MODEL=LDS-02)
+                               #   2026-08-18 재확정: 야간 경비는 능동 센서 필수 +
+                               #   C920e는 깊이 없음 (기획서 0.3)
 
 camera:
-  model: "미기록"              # 사용 카메라 기종 — 사람이 기록 (협상 로그의 증거)
+  model: "Logitech C920e"      # 탐지·영상 전담 — 항법은 LDS (기획서 0.3, 2026-08-18)
   device_id: 0                 # USB(V4L2) 장치 번호 — gst_pipeline 비었을 때 사용
   gst_pipeline: ""             # ★CSI 카메라는 GStreamer 파이프라인으로 연다. 예:
                                #  "nvarguscamerasrc sensor-id=0 !
@@ -41,7 +45,12 @@ failsafe:
   link_timeout_sec: 3.0        # 통신 두절 판정 (기획서 4.5)
   battery_return_pct: 25       # 이하 시 RETURN 전환
   battery_stop_pct: 10         # 이하 시 그 자리 정지·경보
-  battery_source: dummy        # dummy | ros — ⚠배터리 측정 회로 미확정 (docs/TODO.md)
+  battery_source: ros          # ros = TurtleBot3 OpenCR /battery_state (기획서 0.2 확정)
+                               #   rclpy 없는 개발 PC는 자동 더미 폴백 (battery_reader)
+                               #   ⚠구동(TB3 LiPo)만 측정 — Jetson 별도 전원은 감시 밖
+                               #   (기획서 0.4 — 구동 배터리가 먼저 임계 도달하게 용량 설계)
+  battery_v_full: 12.6         # TB3 3S LiPo 만충 전압 — percentage 미제공 펌웨어의
+  battery_v_empty: 10.8        #   전압→% 선형 근사 경계 (실측 보정 대상, docs/TODO.md)
   dummy_start_pct: 100
   dummy_drain_pct_per_min: 0.0 # 0 = 고정. 페일세이프 리허설 시 올려서 강제 유발
 
@@ -66,6 +75,9 @@ comms:
   telemetry_hz: 5              # 위치·상태 송신 주기
   frame_send_fps: 5            # PATROL 프레임 채널 (JPEG)
   jpeg_quality: 80
+  patrol_video_enabled: true   # PATROL 중에도 WebRTC 상시 송출 — 앱 실시간 참관
+                               #   (2026-08-18 결정). Orin은 NVENC 없어 CPU 인코딩 —
+                               #   15W 모드에서 추론+인코딩 동시 부하 실측 (docs/TODO.md)
 
 logging:
   level: INFO                  # 로그는 stderr·파일 전용 (기획서 3장 원칙 ⑤)

@@ -1,0 +1,27 @@
+# TARC-V ROS 스택 systemd 유닛 — TB3 구동계 + LDS-02 + SLAM + Nav2 (기획서 5.1)
+# ugv_engine.service보다 먼저 올라가는 1단이다 (엔진 유닛이 이 유닛을 After로 지정).
+#
+# 설치 (기체에서):
+#   1. bringup_ros.sh 경로와 User=를 실제 환경에 맞게 수정 (Jetson 기본 계정 확인)
+#   2. chmod +x scripts/bringup_ros.sh
+#   3. sudo cp scripts/tarcv_bringup.service /etc/systemd/system/
+#   4. sudo systemctl daemon-reload && sudo systemctl enable --now tarcv_bringup
+#   확인: systemctl status tarcv_bringup   /   로그: journalctl -u tarcv_bringup -f
+
+[Unit]
+Description=TARC-V ROS bringup (TurtleBot3 + LDS-02 + SLAM/Nav2)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/ugv_engine
+ExecStart=/home/ubuntu/ugv_engine/scripts/bringup_ros.sh
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

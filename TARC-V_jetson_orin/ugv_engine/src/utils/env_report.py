@@ -62,8 +62,8 @@ def log_environment(config):
     declared = env["declared_target"]
     if declared:
         logger.info(
-            "타깃 명세(config runtime): hw=%s · os=%s · python=%s",
+            "타깃 명세(config runtime): hw=%s · os=%s · python=%s · nav_sensor=%s",
             declared.get("target_hw"), declared.get("target_os"),
-            declared.get("python_version"),
+            declared.get("python_version"), declared.get("nav_sensor"),
         )
     return env

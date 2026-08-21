@@ -16,8 +16,10 @@ const path = require("path");
 const express = require("express");
 const { WebSocketServer } = require("ws");
 const { open, createStore } = require("./src/db");
+const notifier = require("./src/notifier");
 
 const PORT = process.env.PORT || 8000;
+const LOCAL_BASE = `http://127.0.0.1:${PORT}`;   // 온보드 스냅샷(상대 URL) 수신용
 const SNAPSHOT_DIR = path.join(__dirname, "snapshots");
 fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
 
@@ -38,16 +40,47 @@ app.post("/api/missions/start", (req, res) => {
   if (!robot_id || !["PATROL", "CQB"].includes(type)) {
     return res.status(400).json({ error: "robot_id·type(PATROL|CQB) 필수" });
   }
-  const start_time = new Date().toISOString();
-  const info = store.startMission.run({ robot_id, type, start_time });
-  const mission_id = info.lastInsertRowid;
+  // PATROL은 저장된 경로가 전제 — 빈 웨이포인트로 시작하면 로봇이 "순찰 중"
+  // 상태로 제자리에 머무는 반쪽 임무가 된다. 임무 기록(INSERT) 전에 거부한다
+  // (2026-08-18 가드 — 팀 검토 반영)
   const waypoints = map_id
     ? store.waypointsByMap.all(map_id).map(w => [w.sequence_order, w.coord_x, w.coord_y])
     : [];
+  if (type === "PATROL" && waypoints.length === 0) {
+    return res.status(400).json({
+      error: `PATROL 시작 불가 — map_id(${map_id || "미지정"})에 저장된 웨이포인트가 없다. `
+        + "POST /api/waypoints 로 경로를 먼저 저장하라",
+    });
+  }
+  const start_time = new Date().toISOString();
+  const info = store.startMission.run({ robot_id, type, start_time });
+  const mission_id = info.lastInsertRowid;
   broadcast(cmdClients, null, JSON.stringify({
     type: "mission_start", mission_type: type, mission_id, map_id, waypoints,
   }));
   res.json({ mission_id, start_time });
+});
+
+// 순찰 경로 저장·조회 API (2026-08-18 신설 — 팀 검토 반영: 기존에는 저장 수단이
+// DB 직접 INSERT뿐이라 C2에서 경로를 저장할 방법이 사실상 없었다)
+app.post("/api/waypoints", (req, res) => {
+  const { map_id, waypoints } = req.body || {};
+  if (!map_id || !Array.isArray(waypoints) || waypoints.length === 0) {
+    return res.status(400).json({ error: "map_id·waypoints[](1개 이상) 필수" });
+  }
+  for (let i = 0; i < waypoints.length; i++) {
+    const w = waypoints[i] || {};
+    if (typeof w.coord_x !== "number" || typeof w.coord_y !== "number") {
+      return res.status(400).json({ error: `waypoints[${i}]: coord_x·coord_y 숫자 필수` });
+    }
+  }
+  store.replaceRoute(map_id, waypoints);   // 같은 map_id 기존 경로 교체 (기획서 7.1)
+  res.json({ map_id, count: waypoints.length });
+});
+
+app.get("/api/waypoints", (req, res) => {
+  if (!req.query.map_id) return res.status(400).json({ error: "map_id 필수" });
+  res.json(store.waypointsByMap.all(req.query.map_id));
 });
 
 app.get("/api/alerts", (req, res) => {
@@ -69,6 +102,7 @@ app.post("/internal/alerts", (req, res) => {
   broadcast(telemetryClients, null, JSON.stringify({
     type: "alert", alert_id: info.lastInsertRowid, robot_id, threat_type, image_url,
   }));
+  notifier.sendAlert({ robot_id, threat_type, image_url, timestamp }, LOCAL_BASE);
   res.json({ alert_id: info.lastInsertRowid });
 });
 
@@ -103,24 +137,22 @@ wss.on("connection", (ws, req) => {
         const msg = JSON.parse(raw.toString());
         if (msg.type === "telemetry") {
           store.updateRobot({
-            robot_id: msg.robot_id, 
-            status: msg.status,
-            battery_level: msg.battery_level, 
-            x: msg.x, y: msg.y,
+            robot_id: msg.robot_id, status: msg.status,
+            battery_level: msg.battery_level, x: msg.x, y: msg.y,
           });
         } else if (msg.type === "alert") {   // 온보드 추론 경보 (config_onboard판)
           const image_url = msg.snapshot_b64
             ? saveSnapshotB64(msg.snapshot_b64, msg.robot_id) : "(스냅샷 없음)";
-          store.insertAlert.run({
-              robot_id: msg.robot_id,
-              threat_type: msg.threat_type,
-              image_url,
-              timestamp: msg.ts || new Date().toISOString(),
+          store.insertAlert({
+            robot_id: msg.robot_id, threat_type: msg.threat_type,
+            image_url, timestamp: msg.ts || new Date().toISOString(),
           });
           broadcast(telemetryClients, ws, JSON.stringify({
             type: "alert", robot_id: msg.robot_id,
             threat_type: msg.threat_type, image_url,
           }));
+          notifier.sendAlert({ robot_id: msg.robot_id, threat_type: msg.threat_type,
+                               image_url, timestamp: msg.ts }, LOCAL_BASE);
         }
       } catch { /* 형식 오류 — 중계만 하고 저장 생략 */ }
     });
@@ -135,4 +167,7 @@ wss.on("connection", (ws, req) => {
 
 server.listen(PORT, () => {
   console.log(`[INFO] c2_server 기동: http://0.0.0.0:${PORT}  (WS: /telemetry /cmd_vel)`);
+  console.log(notifier.isEnabled
+    ? "[INFO] 텔레그램 경보 알림 활성"
+    : "[INFO] 텔레그램 알림 비활성 — TELEGRAM_BOT_TOKEN·TELEGRAM_CHAT_ID 설정 시 활성 (README)");
 });

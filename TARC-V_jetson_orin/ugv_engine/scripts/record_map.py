@@ -4,6 +4,7 @@
 
 사용 절차 (Phase 2 — 기획서 10.1):
   1. slam_toolbox·Nav2를 켠 상태에서 이 스크립트 실행
+     (/scan은 LDS LiDAR 드라이버가 발행 — turtlebot3 bringup, 기획서 0.3)
   2. C2 조이스틱(또는 teleop_twist_keyboard)으로 순찰 구역을 천천히 주행
   3. Enter를 누르면 maps/{map_id}.yaml + .pgm 저장
 저장된 map_id는 DB Waypoints.map_id와 연결된다 (기획서 7.1 — 지도와 경로의 분리).

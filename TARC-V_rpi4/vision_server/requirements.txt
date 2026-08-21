@@ -1,7 +1,0 @@
-# vision_server 의존성 — 운용자 PC(리눅스) 용
-fastapi>=0.110
-uvicorn[standard]>=0.29
-pyyaml>=6.0
-numpy>=1.24,<2.0
-opencv-python-headless>=4.8
-ultralytics>=8.1        # ⚠AGPL-3.0 — 자체 학습(onnx 백엔드) 완성 시 제거 가능

@@ -12,8 +12,9 @@
 
 [Unit]
 Description=TARC-V ugv_engine (탑재 엔진)
-After=network-online.target
-Wants=network-online.target
+# ROS 스택(tarcv_bringup)이 먼저 — 엔진은 rclpy만으로도 뜨지만 순서를 보장한다
+After=network-online.target tarcv_bringup.service
+Wants=network-online.target tarcv_bringup.service
 
 [Service]
 Type=simple

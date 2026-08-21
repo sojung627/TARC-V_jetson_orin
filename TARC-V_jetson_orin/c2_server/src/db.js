@@ -18,7 +18,7 @@ function open() {
 }
 
 function createStore(db) {
-  return {
+  const store = {
     // --- Robots: 현재 상태만 갱신 ---
     updateRobot: db.prepare(
       `UPDATE Robots SET status=@status, battery_level=@battery_level,
@@ -48,7 +48,22 @@ function createStore(db) {
     insertWaypoint: db.prepare(
       `INSERT INTO Waypoints (map_id, coord_x, coord_y, sequence_order)
        VALUES (@map_id, @coord_x, @coord_y, @sequence_order)`),
+    deleteWaypointsByMap: db.prepare("DELETE FROM Waypoints WHERE map_id=?"),
   };
+
+  // 경로 교체 저장 — 같은 map_id의 기존 경로를 지우고 새로 넣는다 (트랜잭션).
+  // Waypoints는 이력이 아니라 "현재 경로"라 교체가 원칙이다
+  // (기획서 7.1 — "지도 갱신 시 경로만 재정의한다").
+  store.replaceRoute = db.transaction((map_id, waypoints) => {
+    store.deleteWaypointsByMap.run(map_id);
+    waypoints.forEach((w, i) => store.insertWaypoint.run({
+      map_id,
+      coord_x: w.coord_x,
+      coord_y: w.coord_y,
+      sequence_order: (w.sequence_order === undefined ? i + 1 : w.sequence_order),
+    }));
+  });
+  return store;
 }
 
 if (require.main === module) {

@@ -14,7 +14,7 @@ logger = get_logger("navigation")
 
 
 class RosRuntime:
-    """rclpy 수명주기 + 공용 퍼블리셔(cmd_vel)·구독(odom) 보유."""
+    """rclpy 수명주기 + 공용 퍼블리셔(cmd_vel)·구독(odom·battery_state) 보유."""
 
     def __init__(self, node_name="ugv_engine"):
         self.is_available = False
@@ -22,9 +22,9 @@ class RosRuntime:
         self._executor_thread = None
         self._cmd_vel_pub = None
         self._latest_odom = None      # (x, y, yaw) — odom 콜백이 갱신
-        self._latest_battery_pct = None
-        self._battery_lock = threading.Lock()
+        self._latest_battery = None   # (percentage, voltage_v) — OpenCR가 발행
         self._odom_lock = threading.Lock()
+        self._battery_lock = threading.Lock()
         try:
             import rclpy  # noqa: F401
             self._node_name = node_name
@@ -47,11 +47,14 @@ class RosRuntime:
         self._node = rclpy.create_node(self._node_name)
         self._cmd_vel_pub = self._node.create_publisher(Twist, "cmd_vel", 10)
         self._node.create_subscription(Odometry, "odom", self._on_odom, 10)
-        self._node.create_subscription(BatteryState, "battery_state", self._on_battery_state, 10)
+        # battery_state: TurtleBot3 OpenCR가 발행 (2026-08-18 플랫폼 확정 — 기획서 0.2)
+        self._node.create_subscription(BatteryState, "battery_state",
+                                       self._on_battery, 10)
         self._executor_thread = threading.Thread(
             target=rclpy.spin, args=(self._node,), daemon=True)
         self._executor_thread.start()
-        logger.info("ROS 2 노드 기동: %s (cmd_vel 퍼블리셔·odom 구독)", self._node_name)
+        logger.info("ROS 2 노드 기동: %s (cmd_vel 퍼블리셔·odom/battery_state 구독)",
+                    self._node_name)
         return self
 
     @property
@@ -68,34 +71,20 @@ class RosRuntime:
             self._latest_odom = (msg.pose.pose.position.x,
                                  msg.pose.pose.position.y, yaw)
 
-    # 추가 - 터틀봇 토픽명 다르면 에러 뜸 수정 필요
-    def _on_battery_state(self, msg):
-        """ROS BatteryState의 percentage를 0~100 값으로 보관한다."""
-
-        percentage = float(msg.percentage)
-
-        # sensor_msgs/BatteryState.percentage는 일반적으로 0.0~1.0 범위다.
-        if percentage < 0.0:
-            return
-
-        battery_pct = max(0.0, min(100.0, percentage * 100.0))
-
-        with self._battery_lock:
-            self._latest_battery_pct = battery_pct
-
-
-    # 추가 - 터틀봇 토픽명 다르면 에러 뜸 수정 필요
-    def latest_battery_pct(self):
-        """최신 배터리 잔량(0~100). 아직 수신하지 못했으면 None."""
-
-        with self._battery_lock:
-            return self._latest_battery_pct
-            
-
     def latest_odom(self):
         """최신 (x, y, yaw) — 아직 odom이 없으면 None."""
         with self._odom_lock:
             return self._latest_odom
+
+    def _on_battery(self, msg):
+        """battery_state 구독 콜백 — 해석(%·전압 환산)은 battery_reader 몫."""
+        with self._battery_lock:
+            self._latest_battery = (msg.percentage, msg.voltage)
+
+    def latest_battery(self):
+        """최신 (percentage, voltage_v) — 아직 수신 없으면 None."""
+        with self._battery_lock:
+            return self._latest_battery
 
     def publish_cmd_vel(self, linear_x_mps, angular_z_rps):
         """cmd_vel 발행 — teleop·정지 명령 공용 접점. 개발 모드면 no-op."""

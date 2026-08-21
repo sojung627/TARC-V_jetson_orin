@@ -17,6 +17,8 @@ fi
 if [ -z "$ROS_DISTRO" ]; then
   echo "[WARN] ROS_DISTRO 미설정 — ROS 2 Humble을 먼저 설치·source 하세요:"
   echo "       sudo apt install ros-humble-ros-base ros-humble-slam-toolbox ros-humble-navigation2 ros-humble-nav2-bringup"
+  echo "       sudo apt install ros-humble-turtlebot3-bringup        # TB3 구동계(OpenCR cmd_vel)·/battery_state·LDS LiDAR 드라이버 포함"
+  echo "       # LDS-02를 Jetson USB에 연결 — export LDS_MODEL=LDS-02 후 bringup (드라이버 ld08 — 기획서 0.3)"
   echo "       source /opt/ros/humble/setup.bash"
 fi
 
