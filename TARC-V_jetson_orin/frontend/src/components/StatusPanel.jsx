@@ -19,7 +19,7 @@ export default function StatusPanel({ telemetry, alerts }) {
         {alerts.map(a => (
           <li key={a.alert_id}>
             [{a.timestamp?.slice(11, 19)}] {a.threat_type}{" "}
-            {a.image_url?.startsWith("http") && (
+            {a.image_url && !a.image_url.startsWith("(") && (
               <a href={a.image_url} target="_blank" rel="noreferrer"
                  style={{ color: "#7fa8ff" }}>스냅샷</a>
             )}

@@ -31,8 +31,8 @@ def iou(a, b):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--checkpoint", default=None,
-                        help="미지정 시 rfdetr 기본(runs 최신) 로드 시도")
+    parser.add_argument("--checkpoint", required=True,
+                        help="평가할 실제 학습 체크포인트")
     parser.add_argument("--conf", type=float, default=0.5)
     args = parser.parse_args()
 
@@ -44,9 +44,19 @@ def main():
     class_names = {i + 1: n for i, n in enumerate(config["classes"])}
 
     import cv2
-    from rfdetr import RFDETRBase
-    model = (RFDETRBase(pretrain_weights=args.checkpoint) if args.checkpoint
-             else RFDETRBase())
+    import rfdetr
+    if not os.path.isfile(args.checkpoint):
+        print(f"[FAIL] 학습 체크포인트 없음: {args.checkpoint}")
+        return 1
+    class_name = {
+        "base": "RFDETRBase", "nano": "RFDETRNano",
+        "small": "RFDETRSmall", "medium": "RFDETRMedium",
+    }.get(config["train"]["variant"])
+    if not class_name or not hasattr(rfdetr, class_name):
+        print(f"[FAIL] 현재 rfdetr에 평가 variant 클래스 없음: "
+              f"{config['train']['variant']}")
+        return 1
+    model = getattr(rfdetr, class_name)(pretrain_weights=args.checkpoint)
 
     with open(os.path.join(valid_dir, "_annotations.coco.json"), encoding="utf-8") as f:
         coco = json.load(f)

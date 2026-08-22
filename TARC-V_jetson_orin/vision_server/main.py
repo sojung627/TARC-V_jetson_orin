@@ -33,6 +33,15 @@ CONFIG_PATH = os.path.join(ROOT_DIR, "configs", "config.yaml")
 with open(CONFIG_PATH, "r", encoding="utf-8") as f:
     CONFIG = yaml.safe_load(f)
 
+# 관제 주소는 ugv_engine과 같은 환경 변수 하나를 사용한다. 모델 상대 경로는
+# 실행 CWD가 아니라 vision_server 디렉터리를 기준으로 고정한다.
+CONFIG["server"]["host"] = os.environ.get(
+    "TARCV_C2_HOST", CONFIG["server"]["host"])
+model_path = CONFIG["inference"].get("model_path")
+if model_path and not os.path.isabs(model_path):
+    CONFIG["inference"]["model_path"] = os.path.normpath(
+        os.path.join(ROOT_DIR, model_path))
+
 app = FastAPI(title="TARC-V vision_server")
 
 # 스냅샷 정적 제공 — 경보 image_url이 이 서버를 가리킨다 (src/api/alerts.py)
@@ -55,7 +64,14 @@ def unpack_frame(payload):
 
 @app.on_event("startup")
 def _load_model():
-    detector.load()
+    if "CHANGE_ME" in CONFIG["server"]["host"]:
+        import logging
+        logging.getLogger("vision").error(
+            "TARCV_C2_HOST 미설정 — 경보 snapshot URL이 유효하지 않음")
+    if not detector.load():
+        import logging
+        logging.getLogger("vision").error(
+            "PERSON 탐지 unavailable — 가중치/ultralytics 설정을 확인하세요")
 
 
 @app.get("/health")

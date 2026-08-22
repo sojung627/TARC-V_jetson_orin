@@ -19,6 +19,14 @@ def test_shipping_configs_load():
         assert os.path.isabs(config["maps"]["save_dir"])
 
 
+def test_c2_host_environment_is_single_override(monkeypatch):
+    monkeypatch.setenv("TARCV_C2_HOST", "10.0.0.42")
+    config = load_config(os.path.join(ROOT_DIR, "configs", "config.yaml"))
+    assert config["comms"]["c2_host"] == "10.0.0.42"
+    assert config["comms"]["webrtc_signal_url"] == \
+        "http://10.0.0.42:8889/tarc/whip"
+
+
 def _valid_config():
     with open(os.path.join(ROOT_DIR, "configs", "config.yaml"), encoding="utf-8") as f:
         return yaml.safe_load(f)

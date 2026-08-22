@@ -60,6 +60,11 @@ class MissionManager:
         """status 진입 시 호출할 콜백 등록 — fn(prev_status)."""
         self._on_enter.setdefault(status, []).append(fn)
 
+    def can_transition(self, mode):
+        """부작용 없이 현재 상태에서 mode 진입 가능 여부를 확인한다."""
+        with self._lock:
+            return mode == self._status or mode in TRANSITIONS.get(self._status, set())
+
     def request_mode(self, mode):
         """모드 전환 요청 — 허용 전이만 통과. 성공 시 True."""
         with self._lock:

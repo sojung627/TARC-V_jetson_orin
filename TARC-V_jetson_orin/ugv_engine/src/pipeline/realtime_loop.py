@@ -8,7 +8,7 @@ run_pipeline(config) 한 번으로:
 모드별 채널 정책 (기획서 3.2 + 2026-08-18 앱 연동 결정):
   PATROL → 프레임 채널 ON · WebRTC ON(comms.patrol_video_enabled — 앱 상시 참관,
            끄면 기획서 원안대로 OFF) · teleop OFF · (온보드 추론 ON — 켠 경우)
-  CQB    → 프레임 채널 OFF · WebRTC ON · teleop ON
+  CQB    → 프레임 채널 ON(관제 PERSON 추론) · WebRTC ON · teleop ON
   RETURN/IDLE/ERROR → 채널 전부 OFF, 주행 취소
 """
 import datetime
@@ -172,7 +172,7 @@ def run_pipeline(config):
     robot_id = config["robot"]["robot_id"]
 
     # --- 계층 조립 (기획서 4.1 기동 순서) ---
-    ros = state.register(RosRuntime().start())
+    ros = state.register(RosRuntime(nav_cfg).start())
     _start_camera_with_retry(config, state)
     battery = create_battery_reader(config, ros)
     failsafe = FailsafeMonitor(config)
@@ -243,11 +243,12 @@ def run_pipeline(config):
             video.start_stream()   # 앱 상시 참관 (2026-08-18 결정 — 모듈 독스트링)
         else:
             video.stop_stream()
-        nav.start_patrol(pending["waypoints"])
 
     def _enter_cqb(prev):
         nav.cancel()
-        frame_sender.set_active(False)
+        # 기본판은 vision_server가 탐지하므로 CQB에서도 이 저FPS 채널이 필요하다.
+        # WebRTC는 통제관 시청용이며 추론 입력을 대체하지 않는다.
+        frame_sender.set_active(True)
         if onboard:
             onboard.is_active = False
         teleop.is_active = True
@@ -285,22 +286,51 @@ def run_pipeline(config):
 
     # --- C2 명령 → 상태기 (기획서 8.2) ---
     def _on_mission_start(mission_type, mission_id, map_id, waypoints):
+        target = (RobotStatus.PATROL if mission_type == MissionType.PATROL
+                  else RobotStatus.CQB)
+        if not mission.can_transition(target):
+            logger.error("임무 시작 거부 — 허용되지 않은 상태 전이: %s -> %s",
+                         mission.current_status, target)
+            return {
+                "ok": False,
+                "error": f"상태 전이 불가: {mission.current_status} -> {target}",
+                "status": mission.current_status,
+            }
         # 빈 경로 PATROL 거부 — c2_server 가드의 2차 방어 (2026-08-18).
         # 통과시키면 상태만 PATROL인 채 제자리에 머무는 반쪽 임무가 된다
         if mission_type == MissionType.PATROL and not waypoints:
             logger.error("PATROL 시작 거부 — 웨이포인트 없음 (map_id=%s). "
                          "C2에서 경로 저장(POST /api/waypoints) 후 재시도", map_id)
-            return
+            return {"ok": False, "error": "웨이포인트 없음", "status": mission.current_status}
         if mission_type == MissionType.PATROL:
             if slam.load_map(map_id) is None:
                 logger.error("PATROL 시작 거부 — 지도 로드 실패 (map_id=%s)", map_id)
-                return
+                return {
+                    "ok": False,
+                    "error": f"지도 로드 실패: {map_id}",
+                    "status": mission.current_status,
+                }
+            if not nav.start_patrol(waypoints):
+                logger.error("PATROL 시작 거부 — Nav2 서버/goal action 사용 불가")
+                return {
+                    "ok": False,
+                    "error": "Nav2 시작 실패 — navigation stack 상태 확인",
+                    "status": mission.current_status,
+                }
         pending["waypoints"] = waypoints
         pending["map_id"] = map_id
+        if not mission.request_mode(target):
+            if mission_type == MissionType.PATROL:
+                nav.cancel()
+            logger.error("임무 시작 거부 — 상태 전이 실패: %s -> %s",
+                         mission.current_status, target)
+            return {
+                "ok": False,
+                "error": f"상태 전이 실패: {mission.current_status} -> {target}",
+                "status": mission.current_status,
+            }
         mission.mission_id = mission_id
-        target = (RobotStatus.PATROL if mission_type == MissionType.PATROL
-                  else RobotStatus.CQB)
-        mission.request_mode(target)
+        return {"ok": True, "error": None, "status": mission.current_status}
 
     command.on_mission_start(_on_mission_start)
     command.on_mode_change(lambda mode: mission.request_mode(mode))

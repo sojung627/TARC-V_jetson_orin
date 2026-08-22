@@ -35,7 +35,8 @@ npm start           # 기본 포트 8000
 ```bash
 export TELEGRAM_BOT_TOKEN="123456:ABC-..."
 export TELEGRAM_CHAT_ID="123456789"
-export VIEWER_URL="http://192.168.0.10:8889/tarc"   # media_server 시청 페이지
+export TARCV_C2_HOST="<관제PC 실제 LAN IP>"          # ugv_engine·vision_server와 공용
+export VIEWER_URL="http://${TARCV_C2_HOST}:8889/tarc" # media_server 시청 페이지
 npm start
 ```
 
@@ -46,6 +47,8 @@ npm start
 
 - DB는 MVP용 SQLite(`tarc_v.db`) — PDF는 DBMS 미지정. 교체 시 db.js만 손대면 된다.
 - `POST /internal/alerts`는 vision_server 전용 내부 경로(🔷 신설 — PDF 미정의분).
+- `POST /api/missions/start`는 해당 robot_id의 UGV command WebSocket 연결과
+  mission ACK를 확인한 뒤에만 성공한다. 미연결·지도/Nav2 실패는 오류로 반환한다.
 - **웨이포인트 저장 API (2026-08-18 신설)**: `POST /api/waypoints`
   (`{ map_id, waypoints: [{coord_x, coord_y, sequence_order?}] }` — 같은 map_id
   기존 경로 교체) · 조회 `GET /api/waypoints?map_id=…`. 종전에는 DB 직접

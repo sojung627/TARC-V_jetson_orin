@@ -6,7 +6,7 @@
 //   TELEGRAM_BOT_TOKEN  BotFather(@BotFather)로 발급한 봇 토큰
 //   TELEGRAM_CHAT_ID    수신자 chat id — 봇에게 아무 메시지나 보낸 뒤
 //                       https://api.telegram.org/bot<토큰>/getUpdates 로 확인
-//   VIEWER_URL          경보 메시지에 붙일 시청 링크 (예: http://192.168.0.10:8889/tarc)
+//   VIEWER_URL          경보 메시지에 붙일 시청 링크 (예: http://<C2_IP>:8889/tarc)
 // Node 18 이상 전제 (fetch·FormData·Blob 내장).
 "use strict";
 

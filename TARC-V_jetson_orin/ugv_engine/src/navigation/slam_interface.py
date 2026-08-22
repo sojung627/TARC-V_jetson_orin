@@ -1,8 +1,8 @@
 """SLAM Toolbox 연동 — 지도 생성·저장·로드, 현재 포즈 (기획서 3.1·6.3).
 
-포즈는 ros_runtime의 odom 구독을 우선 쓰고(SLAM 보정 포즈 토픽은 실기 구성에
-따라 /pose 등으로 다름 — TODO 실기), 지도 저장은 slam_toolbox의 SaveMap 서비스
-호출로 구현한다. rclpy가 없으면(개발 모드) 포즈 None·저장 실패를 돌려준다.
+포즈는 TF의 map→base_link 변환을 사용한다. Nav2 목표·웨이포인트·RETURN 좌표와
+동일한 map frame만 노출하며, TF가 없을 때 odom 좌표로 조용히 대체하지 않는다.
+지도 저장은 slam_toolbox의 SaveMap 서비스를 호출한다.
 
 ⚠실기 미검증 — Phase 2(SLAM 테스트 공간 맵핑)에서 토픽·서비스명을 실측으로
 확정한다 (docs/TODO.md).
@@ -28,8 +28,8 @@ class SlamInterface:
         self._ros = ros_runtime
 
     def get_pose(self):
-        """현재 (x, y, yaw) — 아직 관측 없으면 None."""
-        return self._ros.latest_odom()
+        """map frame 현재 (x, y, yaw) — TF가 없으면 None."""
+        return self._ros.latest_map_pose()
 
     def save_map(self, map_id):
         """slam_toolbox SaveMap 서비스로 maps/{map_id}(.yaml + .pgm) 저장."""
@@ -60,7 +60,11 @@ class SlamInterface:
         deadline = time.monotonic() + SERVICE_WAIT_SEC
         while not future.done() and time.monotonic() < deadline:
             time.sleep(0.05)
-        ok = future.done() and future.result() is not None
+        try:
+            ok = future.done() and future.result() is not None
+        except Exception as exc:
+            logger.error("지도 저장 서비스 오류: %s", exc)
+            ok = False
         logger.info("지도 저장 %s: map_id=%s -> %s", "성공" if ok else "실패",
                     map_id, name.data)
         return ok
@@ -129,11 +133,14 @@ class SlamInterface:
         deadline = time.monotonic() + SERVICE_WAIT_SEC
         while not future.done() and time.monotonic() < deadline:
             time.sleep(0.05)
-        if not future.done() or future.result() is None:
+        try:
+            response = future.result() if future.done() else None
+        except Exception as exc:
+            logger.error("map_server 지도 로드 서비스 오류: %s", exc)
+            return None
+        if response is None:
             logger.error("map_server 지도 로드 응답 없음: %s", map_yaml)
             return None
-
-        response = future.result()
         if getattr(response, "result", None) != LoadMap.Response.RESULT_SUCCESS:
             logger.error("map_server 지도 로드 실패(result=%s): %s",
                          getattr(response, "result", None), map_yaml)

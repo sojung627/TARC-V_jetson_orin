@@ -1,6 +1,6 @@
 // LIVE VIEW — WebRTC 카메라 실시간 영상 (기획서 9장, 목표 지연 ≤500ms)
 // WHEP(IETF 표준)으로 media_server(MediaMTX :8889)의 tarc 스트림을 받는다.
-// CQB 진입 시에만 연결 — 스트림 개시는 엔진 video_streamer(WHIP 송출)가 한다.
+// PATROL/CQB 진입 시 연결 — 엔진 patrol_video_enabled 정책과 일치시킨다.
 import React, { useEffect, useRef, useState } from "react";
 
 const MEDIA_PORT = 8889;
@@ -29,7 +29,7 @@ export default function LiveView({ active }) {
             headers: { "Content-Type": "application/sdp" },
             body: pc.localDescription.sdp,
           });
-        if (!res.ok) throw new Error(`WHEP ${res.status} — 송출(로봇 CQB)·미디어 서버 확인`);
+        if (!res.ok) throw new Error(`WHEP ${res.status} — 로봇 송출·미디어 서버 확인`);
         const answer = await res.text();
         if (!cancelled) await pc.setRemoteDescription({ type: "answer", sdp: answer });
       } catch (err) {
@@ -52,7 +52,7 @@ export default function LiveView({ active }) {
         <div style={{ height: 240, display: "flex", alignItems: "center",
                       justifyContent: "center", border: "1px dashed #345",
                       color: "#8892aa" }}>
-          대기 — CQB 진입 시 스트림 개시 (기획서 4.3)
+          대기 — PATROL/CQB 진입 시 스트림 개시
         </div>
       )}
     </div>

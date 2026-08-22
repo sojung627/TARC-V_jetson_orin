@@ -12,6 +12,23 @@ const panel = {
   background: "#0d1220", color: "#dde3f0", minHeight: 260,
 };
 
+function playAlertTone() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const context = new AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.frequency.value = 880;
+    gain.gain.setValueAtTime(0.15, context.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.35);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start();
+    oscillator.stop(context.currentTime + 0.35);
+    oscillator.onended = () => context.close();
+  } catch { /* 브라우저 자동재생 정책상 실패해도 시각 경보는 유지 */ }
+}
+
 export default function App() {
   const [telemetry, setTelemetry] = useState(null);
   const [alerts, setAlerts] = useState([]);
@@ -29,6 +46,7 @@ export default function App() {
         if (msg.type === "telemetry") setTelemetry(msg);
         if (msg.type === "alert") {
           setBanner(msg);                       // 상단 인디케이터 + 팝업 동시 (9장)
+          playAlertTone();                      // 브라우저 경고음 — GPIO 가정 없음
           fetch("/api/alerts?limit=10").then(r => r.json()).then(setAlerts);
         }
       } catch { /* 무시 */ }
@@ -56,7 +74,7 @@ export default function App() {
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "임무 시작에 실패했습니다.");
-      setMissionMessage(`${type} 임무를 시작했습니다. (mission_id: ${data.mission_id})`);
+      setMissionMessage(`${type} 임무가 UGV에서 승인되었습니다. (mission_id: ${data.mission_id})`);
     } catch (error) {
       setMissionMessage(error.message);
     } finally {
@@ -65,6 +83,7 @@ export default function App() {
   };
 
   const isCqb = telemetry?.status === "CQB";
+  const isVideoActive = isCqb || telemetry?.status === "PATROL";
 
   return (
     <div style={{ fontFamily: "sans-serif", background: "#070a12", minHeight: "100vh", padding: 16 }}>
@@ -74,7 +93,7 @@ export default function App() {
                       justifyContent: "space-between", alignItems: "center" }}>
           <b>⚠ 경보: {banner.threat_type} 탐지 — 최종 판단은 통제관이 내린다</b>
           <span>
-            {banner.image_url && banner.image_url.startsWith("http") && (
+            {banner.image_url && !banner.image_url.startsWith("(") && (
               <a href={banner.image_url} target="_blank" rel="noreferrer"
                  style={{ color: "#ffd0d0", marginRight: 16 }}>스냅샷 확인</a>
             )}
@@ -92,7 +111,7 @@ export default function App() {
 
       <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>
         <div style={panel}><MapViewer telemetry={telemetry} /></div>
-        <div style={panel}><LiveView active={isCqb} /></div>
+        <div style={panel}><LiveView active={isVideoActive} /></div>
         <div style={panel}><StatusPanel telemetry={telemetry} alerts={alerts} /></div>
         <div style={panel}>
           {/* JOYSTICK — CQB 진입 시에만 활성 (기획서 9장) */}

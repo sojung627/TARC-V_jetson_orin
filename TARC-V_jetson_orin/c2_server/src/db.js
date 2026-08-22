@@ -5,7 +5,9 @@ const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
 
-const DB_PATH = path.join(__dirname, "..", "tarc_v.db");
+const DB_PATH = process.env.TARCV_DB_PATH
+  ? path.resolve(process.env.TARCV_DB_PATH)
+  : path.join(__dirname, "..", "tarc_v.db");
 const SCHEMA_PATH = path.join(__dirname, "..", "schema.sql");
 
 function open() {

@@ -1,4 +1,4 @@
-"""CQB WebRTC 송출 — 실시간 저지연 영상 (기획서 8.2 webrtc://server/stream).
+"""PATROL/CQB WebRTC 송출 — 실시간 저지연 영상.
 
 aiortc로 파이프라인 최신 프레임을 VideoStreamTrack으로 감싸 송출한다.
 시그널링은 WHIP(IETF 표준 — SDP를 application/sdp로 POST, answer SDP 수신):
@@ -6,7 +6,7 @@ comms.webrtc_signal_url = 미디어 서버(MediaMTX)의 WHIP 엔드포인트
 (예: http://<관제PC>:8889/tarc/whip — ../../media_server/README.md 참고).
 
 ⚠실기 미검증 + aiortc 선택 의존 — 미설치면 start_stream()이 경고만 남기고
-무시된다 (CQB 조종·SLAM은 영상 없이도 동작해야 한다 — 기능 격리).
+무시된다 (조종·항법은 영상 없이도 동작해야 한다 — 기능 격리).
 """
 import asyncio
 import threading
@@ -19,7 +19,7 @@ logger = get_logger("comms")
 
 
 class VideoStreamer:
-    """CQB WebRTC 송출기 — start_stream / stop_stream (기획서 6.3)."""
+    """PATROL/CQB WebRTC 송출기 — start_stream / stop_stream."""
 
     def __init__(self, config, frame_provider):
         comms_cfg = config["comms"]

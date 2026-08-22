@@ -38,6 +38,15 @@ def load_config(config_path):
     if config["vision"].get("model_path"):
         config["vision"]["model_path"] = os.path.join(
             root_dir, config["vision"]["model_path"])
+
+    # 관제 PC 주소는 두 YAML에 복제하지 않고 환경 변수 하나로 덮어쓸 수 있다.
+    # 실제 LAN 주소 확정 전 기본값은 YAML의 명시적 placeholder를 그대로 사용한다.
+    comms = config["comms"]
+    comms["c2_host"] = os.environ.get("TARCV_C2_HOST", comms["c2_host"])
+    comms["webrtc_signal_url"] = (
+        f"http://{comms['c2_host']}:{comms.get('webrtc_port', 8889)}/"
+        f"{comms.get('webrtc_stream', 'tarc')}/whip"
+    )
     return config
 
 

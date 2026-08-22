@@ -8,6 +8,10 @@
 import os
 import sys
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT_DIR)
 
@@ -43,10 +47,18 @@ def main():
             failures.append(f"{module_name}: {exc}")
             print(f"[FAIL] import {module_name}: {exc}")
 
+    for required, hint in (("cv2", "OpenCV — 카메라 입력"),
+                           ("websocket", "websocket-client — C2 통신"),
+                           ("aiortc", "WebRTC — PATROL/CQB 영상"),
+                           ("onnxruntime", "향후 자체 ONNX 검증")):
+        try:
+            __import__(required)
+            print(f"[OK] (필수) {required} 가용 — {hint}")
+        except ImportError:
+            failures.append(f"필수 패키지 없음: {required}")
+            print(f"[FAIL] (필수) {required} 없음 — {hint}")
+
     for optional, hint in (("rclpy", "ROS 2 — 실기 필수 (기획서 5.1)"),
-                           ("cv2", "OpenCV — 카메라 필수"),
-                           ("websocket", "websocket-client — 통신 필수"),
-                           ("aiortc", "WebRTC — CQB 영상(선택)"),
                            ("ultralytics", "온보드 추론(선택 · AGPL 유의)")):
         try:
             __import__(optional)

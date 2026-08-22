@@ -49,11 +49,12 @@
 [기체 Jetson]
   1. JetPack 6.x 플래시 → ROS 2 Humble + slam-toolbox + navigation2
      + turtlebot3-bringup 설치 (LDS 드라이버 포함 — LDS는 Jetson USB 연결)
-  2. cd ugv_engine && ./scripts/setup_linux.sh
-  3. ./scripts/run_linux.sh --debug                          # 개발 실행
-  4. ./scripts/run_linux.sh --config configs/config_onboard.yaml   # 온보드 추론판
-  5. ./scripts/make_executable.sh                            # 단일 실행파일 ./run
-  6. systemd 2단 등록 — 전원만 켜면 ROS 스택 → 엔진 순서로 자동 기동:
+  2. export TARCV_C2_HOST=<관제PC 실제 LAN IP>   # 통신·영상 주소의 단일 설정
+  3. cd ugv_engine && ./scripts/setup_linux.sh
+  4. ./scripts/run_linux.sh --debug                          # 오늘 PERSON 시연: 관제 추론 기본판
+  5. ./scripts/run_linux.sh --config configs/config_onboard.yaml   # model.onnx 검증 후 사용
+  6. ./scripts/make_executable.sh                            # 단일 실행파일 ./run
+  7. systemd 2단 등록 — 전원만 켜면 ROS 스택 → 엔진 순서로 자동 기동:
      scripts/tarcv_bringup.service (TB3+LDS-02+SLAM/Nav2 — bringup_ros.sh 실행)
      scripts/ugv_engine.service    (엔진 — bringup 이후, 비정상 종료 시 재기동)
      각 파일 머리말의 설치 절차 참고 (경로·계정 수정 → cp → enable)
@@ -61,6 +62,10 @@
 [운용자 PC]  — RPi4 판과 동일 (README 해당 절 참고)
   c2_server(:8000) → vision_server(:8001) → media_server(:8889/:8888) → frontend(:5173)
 ```
+
+`bringup_ros.sh` 기본은 지도 생성용 `TARCV_NAV_MODE=mapping`이다. 저장 지도 기반
+PATROL은 `TARCV_NAV_MODE=localization`과 실제 `TARCV_MAP_YAML`을 지정해 기동해야
+하며, 이 경우 map_server+AMCL+Nav2가 함께 올라온다.
 
 ## 미확정·실기 검증 항목
 

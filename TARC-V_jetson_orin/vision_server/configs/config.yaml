@@ -1,7 +1,7 @@
 # vision_server 설정 — 관제측 추론 (기획서 6.4·6.5 준용)
 
 server:
-  host: "192.168.0.10"        # 이 서버가 대시보드에서 보이는 주소 (image_url 생성용)
+  host: "CHANGE_ME_C2_IP"      # placeholder — TARCV_C2_HOST 환경 변수로 한 번만 설정
   port: 8001
 
 c2:
@@ -9,7 +9,7 @@ c2:
 
 inference:
   backend: ultralytics         # ultralytics(PDF 확정 · ⚠AGPL) | onnx(자체 학습)
-  model_path: models/yolov8n.pt
+  model_path: ../ugv_engine/models/weights/yolov8n.pt  # download_weights.py와 동일 파일
   device: cpu                  # 관제 PC에 NVIDIA GPU 있으면 "cuda"
   imgsz: 640
   conf_threshold: 0.5          # 경보 승격 임계 (기획서 6.4)

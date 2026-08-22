@@ -3,13 +3,14 @@
 백엔드 (config inference.backend):
   · ultralytics — YOLOv8n (PDF 확정 스택). ⚠AGPL-3.0: 코드공개 의무 — 상업
     배포 전 정리 필요 (TARC-V_model_training/README.md 라이선스 절)
-  · onnx — 자체 학습 모델(Apache-2.0 경로). 학습 완료 후 training 폴더의
-    inference_onnx.py 검증본을 이식한다 (TODO)
+  · onnx — 자체 학습 모델(Apache-2.0 경로). 실제 ONNX 계약과 PyTorch 결과를
+    비교 검증한 decoder가 아직 없어 명시적으로 unavailable 처리한다 (TODO)
 
 Detection = {"label": ThreatType, "conf": float, "bbox": [x1,y1,x2,y2]}
 클래스 매핑은 config inference.class_map — 하드코딩 금지.
 """
 import logging
+import os
 
 logger = logging.getLogger("vision.inference")
 
@@ -29,6 +30,13 @@ class ObjectDetector:
         return self._model is not None
 
     def load(self):
+        if not os.path.isfile(self._model_path):
+            logger.error(
+                "YOLO 가중치 파일 없음 — PERSON 탐지 비활성: %s "
+                "(ugv_engine/scripts/download_weights.py 실행)",
+                self._model_path,
+            )
+            return False
         if self._backend == "onnx":
             logger.error("onnx 백엔드는 자체 학습 완료 후 이식 예정 — "
                          "TARC-V_model_training/inference_onnx.py")

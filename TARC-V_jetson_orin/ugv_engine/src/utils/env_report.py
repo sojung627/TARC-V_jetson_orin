@@ -66,4 +66,9 @@ def log_environment(config):
             declared.get("target_hw"), declared.get("target_os"),
             declared.get("python_version"), declared.get("nav_sensor"),
         )
+    c2_host = config.get("comms", {}).get("c2_host", "")
+    if not c2_host or "CHANGE_ME" in c2_host:
+        logger.error(
+            "관제 PC IP 미설정 — TARCV_C2_HOST 환경 변수를 실제 C2 IP로 설정해야 "
+            "통신/영상이 동작함 (현재값=%r)", c2_host)
     return env

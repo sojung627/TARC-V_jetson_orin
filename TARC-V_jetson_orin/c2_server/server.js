@@ -13,6 +13,7 @@
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+const crypto = require("crypto");
 const express = require("express");
 const { WebSocketServer } = require("ws");
 const { open, createStore } = require("./src/db");
@@ -26,6 +27,9 @@ fs.mkdirSync(SNAPSHOT_DIR, { recursive: true });
 const db = open();
 const store = createStore(db);
 const app = express();
+const cmdRobots = new Map();       // robot_id(string) -> UGV command WebSocket
+const pendingMissionAcks = new Map();
+const MISSION_ACK_TIMEOUT_MS = Number(process.env.MISSION_ACK_TIMEOUT_MS || 12000);
 app.use(express.json({ limit: "10mb" }));   // 온보드 경보 스냅샷(base64) 수용
 app.use("/snapshots", express.static(SNAPSHOT_DIR));   // image_url 제공 (기획서 7.1)
 
@@ -35,7 +39,7 @@ app.get("/api/robots", (req, res) => {
   res.json(store.listRobots.all());
 });
 
-app.post("/api/missions/start", (req, res) => {
+app.post("/api/missions/start", async (req, res) => {
   const { robot_id, type, map_id } = req.body || {};
   if (!robot_id || !["PATROL", "CQB"].includes(type)) {
     return res.status(400).json({ error: "robot_id·type(PATROL|CQB) 필수" });
@@ -52,13 +56,45 @@ app.post("/api/missions/start", (req, res) => {
         + "POST /api/waypoints 로 경로를 먼저 저장하라",
     });
   }
+  const robotSocket = cmdRobots.get(String(robot_id));
+  if (!robotSocket || robotSocket.readyState !== 1) {
+    return res.status(503).json({
+      error: `로봇 ${robot_id} command WebSocket 미연결 — UGV 엔진 연결 후 재시도`,
+    });
+  }
   const start_time = new Date().toISOString();
   const info = store.startMission.run({ robot_id, type, start_time });
   const mission_id = info.lastInsertRowid;
-  broadcast(cmdClients, null, JSON.stringify({
-    type: "mission_start", mission_type: type, mission_id, map_id, waypoints,
-  }));
-  res.json({ mission_id, start_time });
+  const request_id = crypto.randomUUID();
+  try {
+    const ackPromise = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingMissionAcks.delete(request_id);
+        reject(new Error("UGV mission ACK 시간 초과"));
+      }, MISSION_ACK_TIMEOUT_MS);
+      pendingMissionAcks.set(request_id, {
+        robot_id: String(robot_id),
+        resolve: (ack) => { clearTimeout(timer); resolve(ack); },
+      });
+    });
+    try {
+      robotSocket.send(JSON.stringify({
+        type: "mission_start", request_id, mission_type: type,
+        mission_id, map_id, waypoints,
+      }));
+    } catch (sendError) {
+      const pending = pendingMissionAcks.get(request_id);
+      pendingMissionAcks.delete(request_id);
+      pending?.resolve({ ok: false, error: `UGV 명령 전송 실패: ${sendError.message}` });
+    }
+    const ack = await ackPromise;
+    if (!ack.ok) throw new Error(ack.error || "UGV가 임무 시작을 거부함");
+    res.json({ mission_id, start_time, status: ack.status, acknowledged: true });
+  } catch (err) {
+    pendingMissionAcks.delete(request_id);
+    store.endMission.run({ mission_id, end_time: new Date().toISOString() });
+    res.status(409).json({ error: `임무 시작 실패 — ${err.message}`, mission_id });
+  }
 });
 
 // 순찰 경로 저장·조회 API (2026-08-18 신설 — 팀 검토 반영: 기존에는 저장 수단이
@@ -158,8 +194,37 @@ wss.on("connection", (ws, req) => {
     });
   } else if (channel === "/cmd_vel") {
     cmdClients.add(ws);
-    ws.on("close", () => cmdClients.delete(ws));
-    ws.on("message", (raw) => broadcast(cmdClients, ws, raw.toString()));
+    const requestUrl = new URL(req.url, LOCAL_BASE);
+    const role = requestUrl.searchParams.get("role");
+    const robotId = requestUrl.searchParams.get("robot_id");
+    if (role === "ugv" && robotId) {
+      cmdRobots.set(robotId, ws);
+      console.log(`[INFO] UGV command 연결: robot_id=${robotId}`);
+    }
+    ws.on("close", () => {
+      cmdClients.delete(ws);
+      if (robotId && cmdRobots.get(robotId) === ws) {
+        cmdRobots.delete(robotId);
+        console.warn(`[WARN] UGV command 연결 종료: robot_id=${robotId}`);
+      }
+    });
+    ws.on("message", (raw) => {
+      const text = raw.toString();
+      try {
+        const msg = JSON.parse(text);
+        if (msg.type === "mission_ack" && msg.request_id) {
+          const pending = pendingMissionAcks.get(msg.request_id);
+          if (role === "ugv" && robotId && cmdRobots.get(robotId) === ws
+              && pending && pending.robot_id === robotId
+              && robotId === String(msg.robot_id)) {
+            pendingMissionAcks.delete(msg.request_id);
+            pending.resolve(msg);
+          }
+          return;
+        }
+      } catch { /* 일반 cmd_vel 메시지는 아래에서 그대로 중계 */ }
+      broadcast(cmdClients, ws, text);
+    });
   } else {
     ws.close(1008, "지원 채널: /telemetry /cmd_vel");
   }

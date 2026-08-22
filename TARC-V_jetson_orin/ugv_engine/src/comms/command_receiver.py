@@ -28,7 +28,9 @@ class CommandReceiver:
 
     def __init__(self, config):
         comms_cfg = config["comms"]
-        self._url = f"ws://{comms_cfg['c2_host']}:{comms_cfg['c2_port']}/cmd_vel"
+        self._robot_id = config["robot"]["robot_id"]
+        self._url = (f"ws://{comms_cfg['c2_host']}:{comms_cfg['c2_port']}/cmd_vel"
+                     f"?role=ugv&robot_id={self._robot_id}")
         self._callbacks = {"mission_start": [], "mode_change": [], "cmd_vel": []}
         self._thread = None
         self.is_running = False
@@ -82,7 +84,9 @@ class CommandReceiver:
                             continue
                         raise
                     if raw:
-                        self._dispatch(raw)
+                        reply = self._dispatch(raw)
+                        if reply is not None:
+                            ws.send(json.dumps(reply, ensure_ascii=False))
             except Exception as exc:
                 self.last_error = str(exc)
                 self.connection_status = "reconnecting"
@@ -121,8 +125,20 @@ class CommandReceiver:
             waypoints = self._waypoints(msg.get("waypoints", []))
             if waypoints is None:
                 return
-            self._notify("mission_start", mission_type, msg.get("mission_id"),
-                         msg.get("map_id"), waypoints)
+            result = self._notify_for_result(
+                "mission_start", mission_type, msg.get("mission_id"),
+                msg.get("map_id"), waypoints)
+            ok = bool(result and result.get("ok"))
+            return {
+                "type": "mission_ack",
+                "request_id": msg.get("request_id"),
+                "mission_id": msg.get("mission_id"),
+                "robot_id": self._robot_id,
+                "ok": ok,
+                "status": result.get("status") if result else None,
+                "error": None if ok else (
+                    result.get("error") if result else "UGV 임무 처리 콜백 없음"),
+            }
         elif msg_type == "mode_change":
             mode = msg.get("mode")
             if mode not in ROBOT_MODES:
@@ -131,6 +147,7 @@ class CommandReceiver:
             self._notify("mode_change", mode)
         else:
             logger.warning("미지원 명령 type=%r — 무시", msg_type)
+        return None
 
     @staticmethod
     def _number(value, field_name):
@@ -170,6 +187,21 @@ class CommandReceiver:
                 fn(*args)
             except Exception:
                 logger.exception("%s 명령 콜백 처리 실패 — 연결은 유지", callback_type)
+
+    def _notify_for_result(self, callback_type, *args):
+        """ACK가 필요한 명령을 실행하고 첫 콜백의 구조화 결과를 반환한다."""
+        callbacks = self._callbacks[callback_type]
+        if not callbacks:
+            return None
+        try:
+            result = callbacks[0](*args)
+        except Exception as exc:
+            logger.exception("%s 명령 처리 실패 — 실패 ACK 전송", callback_type)
+            return {"ok": False, "error": str(exc), "status": None}
+        if not isinstance(result, dict) or "ok" not in result:
+            logger.error("%s 콜백이 올바른 ACK 결과를 반환하지 않음", callback_type)
+            return {"ok": False, "error": "UGV 내부 ACK 결과 오류", "status": None}
+        return result
 
     def stop(self):
         self.is_running = False

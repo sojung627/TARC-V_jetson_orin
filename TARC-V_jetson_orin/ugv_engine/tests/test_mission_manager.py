@@ -23,6 +23,7 @@ def test_return_to_patrol_blocked():
     mm = MissionManager()
     mm.request_mode(RobotStatus.PATROL)
     mm.request_mode(RobotStatus.RETURN)
+    assert not mm.can_transition(RobotStatus.PATROL)
     assert not mm.request_mode(RobotStatus.PATROL)
     assert mm.current_status == RobotStatus.RETURN
     assert mm.request_mode(RobotStatus.IDLE)

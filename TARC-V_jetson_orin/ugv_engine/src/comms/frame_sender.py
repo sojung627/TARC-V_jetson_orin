@@ -1,9 +1,9 @@
-"""PATROL 프레임 채널 — JPEG 저FPS 송신 → vision_server (기획서 3.1·8.3 신설 채널).
+"""PATROL/CQB 추론 프레임 채널 — JPEG 저FPS 송신 → vision_server.
 
 frame_send_fps 주기로 최신 프레임을 JPEG 인코딩해 vision_server의
 ws://{c2_host}:{vision_port}/frames 로 보낸다. 바이너리 포맷(🔷 이 문서 정의):
     [4바이트 big-endian 헤더 길이][JSON 헤더(robot_id, ts)][JPEG 바이트]
-vision_server가 같은 규약으로 푼다. PATROL 모드에서만 활성(set_active).
+vision_server가 같은 규약으로 푼다. 관제측 PERSON 탐지를 위해 PATROL/CQB에서 활성.
 """
 import json
 import struct
@@ -28,7 +28,7 @@ def pack_frame(robot_id, jpeg_bytes, ts=None):
 
 
 class FrameSender:
-    """프레임 송신 스레드 — PATROL 중에만 send 루프가 돈다."""
+    """프레임 송신 스레드 — 탐지가 필요한 모드에서 send 루프가 돈다."""
 
     def __init__(self, config, frame_provider):
         comms_cfg = config["comms"]

@@ -27,6 +27,8 @@ camera:
   recovery_retry_sec: 2.0
 
 nav:
+  map_frame: map
+  base_frame: base_link
   max_speed_mps: 0.5
   waypoint_reach_radius_m: 0.3
   patrol_loop: true
@@ -64,10 +66,11 @@ vision:
     weapon: WEAPON
 
 comms:
-  c2_host: "192.168.0.10"
+  c2_host: "CHANGE_ME_C2_IP"    # placeholder — TARCV_C2_HOST 환경 변수 하나로 덮어쓰기
   c2_port: 8000
   vision_port: 8001
-  webrtc_signal_url: "http://192.168.0.10:8889/tarc/whip"  # WHIP — media_server(MediaMTX)
+  webrtc_port: 8889
+  webrtc_stream: tarc
   telemetry_hz: 5
   frame_send_fps: 5            # 온보드 켜도 프레임 채널은 유지 — 관제측 교차 검증
   jpeg_quality: 80

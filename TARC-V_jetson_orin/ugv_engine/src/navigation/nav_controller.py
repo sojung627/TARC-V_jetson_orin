@@ -20,6 +20,7 @@ class NavController:
 
     def __init__(self, config, ros_runtime):
         self._nav_cfg = config["nav"]
+        self._map_frame = self._nav_cfg.get("map_frame", "map")
         self._max_retries = self._nav_cfg.get("max_retries", 2)
         self._ros = ros_runtime
         self._action_client = None
@@ -38,12 +39,16 @@ class NavController:
     def _ensure_client(self):
         if not self._ros.is_available:
             return False
-        if self._action_client is None:
-            from nav2_msgs.action import NavigateToPose
-            from rclpy.action import ActionClient
-            self._action_client = ActionClient(
-                self._ros.node, NavigateToPose, "navigate_to_pose")
-        return self._action_client.wait_for_server(timeout_sec=3.0)
+        try:
+            if self._action_client is None:
+                from nav2_msgs.action import NavigateToPose
+                from rclpy.action import ActionClient
+                self._action_client = ActionClient(
+                    self._ros.node, NavigateToPose, "navigate_to_pose")
+            return self._action_client.wait_for_server(timeout_sec=3.0)
+        except Exception:
+            logger.exception("Nav2 action client 준비 실패")
+            return False
 
     def _send_goal(self, x_m, y_m, on_result):
         """NavigateToPose goal 전송 — 결과 콜백으로 잇는다."""
@@ -52,7 +57,7 @@ class NavController:
 
         goal = NavigateToPose.Goal()
         pose = PoseStamped()
-        pose.header.frame_id = "map"
+        pose.header.frame_id = self._map_frame
         pose.pose.position.x = float(x_m)
         pose.pose.position.y = float(y_m)
         pose.pose.orientation.w = 1.0   # 방향 무지정 — 도달만 판정
@@ -61,7 +66,12 @@ class NavController:
         send_future = self._action_client.send_goal_async(goal)
 
         def _on_accepted(future):
-            handle = future.result()
+            try:
+                handle = future.result()
+            except Exception:
+                logger.exception("Nav2 goal 전송 실패 (%.2f, %.2f)", x_m, y_m)
+                on_result(None)
+                return
             if handle is None or not handle.accepted:
                 logger.error("Nav2 goal 거부 (%.2f, %.2f)", x_m, y_m)
                 on_result(None)
@@ -88,7 +98,13 @@ class NavController:
             self._retry_count = 0
             self._is_patrolling = True
             self._is_paused = False
-        self._drive_to_current()
+        try:
+            self._drive_to_current()
+        except Exception:
+            with self._lock:
+                self._is_patrolling = False
+            logger.exception("첫 Nav2 goal 전송 실패 — 순찰 시작 취소")
+            return False
         logger.info("순찰 시작 — 웨이포인트 %d개, 반복=%s",
                     len(waypoints), self._nav_cfg.get("patrol_loop", True))
         return True
@@ -107,7 +123,11 @@ class NavController:
             succeeded = False
             canceled = False
         else:
-            result = future.result()
+            try:
+                result = future.result()
+            except Exception:
+                logger.exception("Nav2 순찰 결과 수신 실패")
+                result = None
             status = getattr(result, "status", None)
             succeeded = status == 4       # GoalStatus.STATUS_SUCCEEDED
             canceled = status == 5       # GoalStatus.STATUS_CANCELED
@@ -165,7 +185,11 @@ class NavController:
                 succeeded = False
                 canceled = False
             else:
-                result = future.result()
+                try:
+                    result = future.result()
+                except Exception:
+                    logger.exception("Nav2 복귀 결과 수신 실패")
+                    result = None
                 status = getattr(result, "status", None)
                 succeeded = status == 4
                 canceled = status == 5

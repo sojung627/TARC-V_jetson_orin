@@ -30,6 +30,8 @@ camera:
   recovery_retry_sec: 2.0
 
 nav:
+  map_frame: map                 # waypoint/현재 위치/RETURN 공통 좌표계
+  base_frame: base_link          # TF에서 map 기준 로봇 자세 조회
   max_speed_mps: 0.5           # 순찰 주행 상한
   waypoint_reach_radius_m: 0.3 # 도달 판정 반경
   patrol_loop: true            # 마지막 웨이포인트 후 처음부터 반복 (기획서 4.2)
@@ -68,10 +70,11 @@ vision:                        # 온보드 추론 — 이 판(통신판)은 꺼�
                                #   TARC-V_model_training에서 학습)
 
 comms:
-  c2_host: "192.168.0.10"      # 관제 서버 주소 — 실기 네트워크에 맞게 변경
+  c2_host: "CHANGE_ME_C2_IP"    # placeholder — TARCV_C2_HOST 환경 변수 하나로 덮어쓰기
   c2_port: 8000                # c2_server (REST + telemetry/cmd_vel WS)
   vision_port: 8001            # vision_server (frames WS)
-  webrtc_signal_url: "http://192.168.0.10:8889/tarc/whip"  # WHIP — media_server(MediaMTX)
+  webrtc_port: 8889            # config_loader가 c2_host와 조합해 WHIP URL 생성
+  webrtc_stream: tarc
   telemetry_hz: 5              # 위치·상태 송신 주기
   frame_send_fps: 5            # PATROL 프레임 채널 (JPEG)
   jpeg_quality: 80

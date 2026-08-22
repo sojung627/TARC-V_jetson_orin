@@ -11,7 +11,7 @@ MediaMTX 선정 근거: MIT 라이선스(코드공개 의무 없음 — 사용�
 
 ```
 [기체 ugv_engine] --WHIP 송출--> [MediaMTX (운용자 PC)] --+--> WHEP  : C2 LiveView·사이트 (≤1초)
- CQB 모드에서만 (기획서 4.3)                              +--> HLS   : 사이트·모바일 (3~10초)
+ PATROL/CQB (patrol_video_enabled)                         +--> HLS   : 사이트·모바일 (3~10초)
 ```
 
 - 통제관 조종 화면(C2 LiveView)은 **WHEP** — 기획서 KPI(종단간 ≤500ms) 담당.
