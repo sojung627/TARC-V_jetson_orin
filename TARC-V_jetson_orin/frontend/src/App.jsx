@@ -5,7 +5,7 @@ import React, { useEffect, useState, useRef } from "react";
 import MapViewer from "./components/MapViewer.jsx";
 import LiveView from "./components/LiveView.jsx";
 import StatusPanel from "./components/StatusPanel.jsx";
-import Joystick from "./components/Joystick.jsx";
+import Joystick from "./components/Joystick.jsx"; 
 
 const panel = {
   border: "1px solid #334", borderRadius: 8, padding: 12,
