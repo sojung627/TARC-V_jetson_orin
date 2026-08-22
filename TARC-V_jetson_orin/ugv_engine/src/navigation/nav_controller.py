@@ -20,15 +20,18 @@ class NavController:
 
     def __init__(self, config, ros_runtime):
         self._nav_cfg = config["nav"]
+        self._max_retries = self._nav_cfg.get("max_retries", 2)
         self._ros = ros_runtime
         self._action_client = None
         self._goal_handle = None
         self._waypoints = []        # [(seq, x, y)] — sequence_order 정렬 전제
         self._current_index = 0
+        self._retry_count = 0
         self._is_patrolling = False
         self._is_paused = False
         self._lock = threading.Lock()
         self.on_waypoint_reached = None   # fn(seq) — realtime_loop가 건다
+        self.on_navigation_failed = None  # fn(label) — 반복 실패 시 ERROR 전환
 
     # ---------- 내부: 액션 클라이언트 ----------
 
@@ -61,6 +64,7 @@ class NavController:
             handle = future.result()
             if handle is None or not handle.accepted:
                 logger.error("Nav2 goal 거부 (%.2f, %.2f)", x_m, y_m)
+                on_result(None)
                 return
             with self._lock:
                 self._goal_handle = handle
@@ -81,6 +85,7 @@ class NavController:
         with self._lock:
             self._waypoints = sorted(waypoints, key=lambda w: w[0])
             self._current_index = 0
+            self._retry_count = 0
             self._is_patrolling = True
             self._is_paused = False
         self._drive_to_current()
@@ -97,11 +102,43 @@ class NavController:
         self._send_goal(x_m, y_m, self._on_patrol_goal_done)
 
     def _on_patrol_goal_done(self, future):
-        """도달 콜백 — 다음 웨이포인트 또는 루프 반복 (기획서 4.2)."""
+        """Nav2 결과 확인 후 다음 웨이포인트 또는 재시도 (기획서 4.2)."""
+        if future is None:
+            succeeded = False
+            canceled = False
+        else:
+            result = future.result()
+            status = getattr(result, "status", None)
+            succeeded = status == 4       # GoalStatus.STATUS_SUCCEEDED
+            canceled = status == 5       # GoalStatus.STATUS_CANCELED
+
         with self._lock:
             if not self._is_patrolling:
                 return
             seq = self._waypoints[self._current_index][0]
+
+        if canceled:
+            logger.warning("웨이포인트 #%s 주행 취소", seq)
+            return
+
+        if not succeeded:
+            with self._lock:
+                self._retry_count += 1
+                retry_count = self._retry_count
+            if retry_count <= self._max_retries:
+                logger.warning("웨이포인트 #%s 주행 실패 — 재시도 %d/%d",
+                               seq, retry_count, self._max_retries)
+                self._drive_to_current()
+                return
+
+            logger.error("웨이포인트 #%s 주행 반복 실패 — 순찰 중지", seq)
+            self.cancel()
+            if self.on_navigation_failed:
+                self.on_navigation_failed(f"웨이포인트 #{seq} 주행 실패")
+            return
+
+        with self._lock:
+            self._retry_count = 0
         if self.on_waypoint_reached:
             self.on_waypoint_reached(seq)
         with self._lock:
@@ -123,7 +160,26 @@ class NavController:
             return False
         self.cancel()   # 진행 중 goal 정리 후 단발 주행
         logger.info("%s 주행 시작 (%.2f, %.2f)", label, x_m, y_m)
-        self._send_goal(x_m, y_m, lambda f: logger.info("%s 주행 종료", label))
+        def _on_return_done(future):
+            if future is None:
+                succeeded = False
+                canceled = False
+            else:
+                result = future.result()
+                status = getattr(result, "status", None)
+                succeeded = status == 4
+                canceled = status == 5
+
+            if succeeded:
+                logger.info("%s 주행 성공", label)
+            elif canceled:
+                logger.warning("%s 주행 취소", label)
+            else:
+                logger.error("%s 주행 실패", label)
+                if self.on_navigation_failed:
+                    self.on_navigation_failed(f"{label} 실패")
+
+        self._send_goal(x_m, y_m, _on_return_done)
         return True
 
     # ---------- 제어 ----------

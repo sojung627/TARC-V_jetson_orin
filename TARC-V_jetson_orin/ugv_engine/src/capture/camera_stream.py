@@ -96,12 +96,25 @@ class CameraStream:
         self._new_frame_condition = threading.Condition(self._frame_lock)
         self._thread = None
         self.is_running = False
+        self.connection_status = "disconnected"
+        self.last_connected_at = None
+        self.reconnect_count = 0
+        self.last_error = None
         self.fps_meter = FpsMeter()
 
     def start(self):
-        self._cap = (self._preopened_cap if self._preopened_cap is not None
-                     else init_camera(self._config, self._device_id))
+        try:
+            self._cap = (self._preopened_cap if self._preopened_cap is not None
+                         else init_camera(self._config, self._device_id))
+        except Exception as exc:
+            self.connection_status = "error"
+            self.last_error = str(exc)
+            logger.error("카메라 연결 실패 (device=%s): %s", self._device_id, exc)
+            raise
         self.is_running = True
+        self.connection_status = "connected"
+        self.last_connected_at = time.time()
+        self.last_error = None
         self._thread = threading.Thread(target=self._capture_loop, daemon=True)
         self._thread.start()
         logger.info("카메라 캡처 스레드 시작 (device=%s)", self._device_id)
@@ -127,6 +140,7 @@ class CameraStream:
         """카메라 자동 복구 — 핸들을 버리고 같은 장치를 재연결될 때까지 다시 연다."""
         logger.warning("카메라 응답 없음 %.0f초 — 자동 복구 시작 (device=%s)",
                        self._recovery_timeout_sec, self._device_id)
+        self.connection_status = "reconnecting"
         if self._cap is not None:
             self._cap.release()
             self._cap = None
@@ -140,11 +154,16 @@ class CameraStream:
             attempt_count += 1
             try:
                 self._cap = init_camera(self._config, self._device_id)
-            except RuntimeError:
+            except RuntimeError as exc:
+                self.last_error = str(exc)
                 if attempt_count % 10 == 1:   # 로그 폭주 방지
-                    logger.warning("카메라 재연결 실패 %d회 — %.0f초 간격 재시도 중",
-                                   attempt_count, self._recovery_retry_sec)
+                    logger.warning("카메라 재연결 실패 %d회 — %.0f초 간격 재시도 중: %s",
+                                   attempt_count, self._recovery_retry_sec, exc)
                 continue
+            self.reconnect_count += attempt_count
+            self.connection_status = "connected"
+            self.last_connected_at = time.time()
+            self.last_error = None
             logger.info("카메라 자동 복구 성공 (재시도 %d회)", attempt_count)
             return
 
@@ -186,6 +205,7 @@ class CameraStream:
 
     def stop(self):
         self.is_running = False
+        self.connection_status = "stopped"
         if self._thread is not None:
             self._thread.join(timeout=1.0)
         if self._cap is not None:

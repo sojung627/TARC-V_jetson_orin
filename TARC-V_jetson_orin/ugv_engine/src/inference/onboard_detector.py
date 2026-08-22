@@ -34,15 +34,54 @@ class OnboardDetector:
         self._model_path = vision_cfg["model_path"]
         self._device = vision_cfg.get("device", "cpu")
         self._imgsz = vision_cfg.get("imgsz", 640)
+        self._conf_threshold = vision_cfg.get("conf_threshold", 0.5)
         self._class_map = vision_cfg.get("class_map", {"person": ThreatType.PERSON})
         self._model = None
+        self._onnx_session = None
+        self._onnx_input_name = None
 
     def load(self):
         """모델 로드 — 실패 시 False (엔진 기동은 막지 않는다: 탐지만 꺼짐)."""
         if self._backend == "onnx":
-            logger.error("onnx 백엔드는 자체 학습 완료 후 이식 예정 — "
-                         "TARC-V_model_training/inference_onnx.py (docs/TODO.md)")
-            return False
+            try:
+                import onnxruntime as ort
+            except ImportError:
+                logger.error(
+                    "onnxruntime 미설치 — ONNX 추론 불가 "
+                    "(pip install onnxruntime)"
+                )
+                return False
+
+            try:
+                providers = ["CPUExecutionProvider"]
+
+                if self._device == "cuda":
+                    providers = [
+                        "CUDAExecutionProvider",
+                        "CPUExecutionProvider",
+                    ]
+
+                self._onnx_session = ort.InferenceSession(
+                    self._model_path,
+                    providers=providers,
+                )
+                self._onnx_input_name = (
+                    self._onnx_session.get_inputs()[0].name
+                )
+
+            except Exception:
+                logger.exception(
+                    "ONNX 모델 로드 실패: %s",
+                    self._model_path,
+                )
+                return False
+
+            logger.info(
+                "ONNX 모델 로드 완료: %s (device=%s)",
+                self._model_path,
+                self._device,
+            )
+            return True
         try:
             from ultralytics import YOLO
         except ImportError:
@@ -61,10 +100,18 @@ class OnboardDetector:
 
     def detect(self, frame):
         """BGR 프레임 → 탐지 목록. class_map에 없는 라벨은 버린다."""
+        if self._backend == "onnx":
+            return self._detect_onnx(frame)
+
         if self._model is None:
             return []
+
         results = self._model.predict(
-            frame, imgsz=self._imgsz, device=self._device, verbose=False)
+            frame,
+            imgsz=self._imgsz,
+            device=self._device,
+            verbose=False,
+        )
         detections = []
         for result in results:
             names = result.names
@@ -79,4 +126,53 @@ class OnboardDetector:
                     "conf": float(box.conf[0]),
                     "bbox": [x1, y1, x2, y2],
                 })
+        return detections
+
+    def _detect_onnx(self, frame):
+        import cv2
+        import numpy as np
+
+        if self._onnx_session is None:
+            return []
+
+        height, width = frame.shape[:2]
+        resized = cv2.resize(frame, (self._imgsz, self._imgsz))
+        rgb = cv2.cvtColor(resized, cv2.COLOR_BGR2RGB)
+        image = rgb.astype(np.float32) / 255.0
+        mean = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+        std = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+        image = (image - mean) / std
+        image = image.transpose(2, 0, 1)[None, ...]
+
+        outputs = self._onnx_session.run(
+            None,
+            {self._onnx_input_name: image},
+        )
+        boxes = outputs[0][0]
+        logits = outputs[1][0]
+        scores = 1.0 / (1.0 + np.exp(-logits))
+        class_names = list(self._class_map)
+        detections = []
+
+        for box, score_row in zip(boxes, scores):
+            class_index = int(score_row.argmax())
+            confidence = float(score_row[class_index])
+            if confidence < self._conf_threshold:
+                continue
+            if class_index >= len(class_names):
+                continue
+
+            label = class_names[class_index]
+            threat = self._class_map[label]
+            center_x, center_y, box_width, box_height = box
+            x1 = (center_x - box_width / 2) * width
+            y1 = (center_y - box_height / 2) * height
+            x2 = (center_x + box_width / 2) * width
+            y2 = (center_y + box_height / 2) * height
+            detections.append({
+                "label": threat,
+                "conf": confidence,
+                "bbox": [x1, y1, x2, y2],
+            })
+
         return detections

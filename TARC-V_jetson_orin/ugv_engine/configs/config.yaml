@@ -75,6 +75,8 @@ comms:
   telemetry_hz: 5              # 위치·상태 송신 주기
   frame_send_fps: 5            # PATROL 프레임 채널 (JPEG)
   jpeg_quality: 80
+  webrtc_retry_sec: 3.0
+  webrtc_max_retry_sec: 30.0
   patrol_video_enabled: true   # PATROL 중에도 WebRTC 상시 송출 — 앱 실시간 참관
                                #   (2026-08-18 결정). Orin은 NVENC 없어 CPU 인코딩 —
                                #   15W 모드에서 추론+인코딩 동시 부하 실측 (docs/TODO.md)

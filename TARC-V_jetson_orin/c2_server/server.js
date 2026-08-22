@@ -136,14 +136,14 @@ wss.on("connection", (ws, req) => {
       try {
         const msg = JSON.parse(raw.toString());
         if (msg.type === "telemetry") {
-          store.updateRobot({
+          store.updateRobot.run({
             robot_id: msg.robot_id, status: msg.status,
             battery_level: msg.battery_level, x: msg.x, y: msg.y,
           });
         } else if (msg.type === "alert") {   // 온보드 추론 경보 (config_onboard판)
           const image_url = msg.snapshot_b64
             ? saveSnapshotB64(msg.snapshot_b64, msg.robot_id) : "(스냅샷 없음)";
-          store.insertAlert({
+          store.insertAlert.run({
             robot_id: msg.robot_id, threat_type: msg.threat_type,
             image_url, timestamp: msg.ts || new Date().toISOString(),
           });

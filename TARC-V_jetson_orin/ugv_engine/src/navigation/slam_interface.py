@@ -9,11 +9,14 @@
 """
 import os
 
+import yaml
+
 from src.utils.logger import get_logger
 
 logger = get_logger("navigation")
 
 SAVE_MAP_SERVICE = "/slam_toolbox/save_map"
+LOAD_MAP_SERVICE = "/map_server/load_map"
 SERVICE_WAIT_SEC = 3.0
 
 
@@ -63,12 +66,77 @@ class SlamInterface:
         return ok
 
     def load_map(self, map_id):
-        """저장된 지도 경로 반환 — Nav2 map_server 기동 인자로 쓴다.
+        """지도 파일을 검증하고 Nav2 map_server에 로드한다.
 
-        TODO(실기): localization 모드 전환(map_server load_map 서비스) 검증.
+        map_server와 localization 스택(AMCL 등)은 먼저 기동되어 있어야 한다.
+        서비스가 없거나 지도 검증에 실패하면 None을 반환한다.
         """
         map_yaml = os.path.join(self._maps_dir, f"{map_id}.yaml")
         if not os.path.exists(map_yaml):
-            logger.error("지도 없음: %s (scripts/record_map.py로 먼저 생성)", map_yaml)
+            logger.error("지도 YAML 없음: %s", map_yaml)
             return None
+
+        try:
+            with open(map_yaml, encoding="utf-8") as stream:
+                map_config = yaml.safe_load(stream)
+            required_keys = {
+                "image", "resolution", "origin", "negate",
+                "occupied_thresh", "free_thresh",
+            }
+            missing_keys = required_keys - set(map_config or {})
+            if missing_keys:
+                logger.error("지도 YAML 필수 항목 누락: %s (%s)",
+                             map_yaml, ", ".join(sorted(missing_keys)))
+                return None
+
+            image_path = map_config["image"]
+            if not isinstance(image_path, str) or not image_path:
+                logger.error("지도 YAML image 항목이 올바르지 않음: %s", map_yaml)
+                return None
+            if not os.path.isabs(image_path):
+                image_path = os.path.join(os.path.dirname(map_yaml), image_path)
+            if not os.path.exists(image_path):
+                logger.error("지도 이미지 없음: %s", image_path)
+                return None
+            if not image_path.lower().endswith(".pgm"):
+                logger.error("지도 이미지는 .pgm 파일이어야 함: %s", image_path)
+                return None
+        except (OSError, yaml.YAMLError, TypeError, ValueError) as exc:
+            logger.error("지도 YAML 읽기 실패: %s (%s)", map_yaml, exc)
+            return None
+
+        if not self._ros.is_available:
+            logger.warning("지도 검증 완료, map_server 로드 생략 — ROS 사용 불가: %s",
+                           map_yaml)
+            return map_yaml
+
+        try:
+            from nav2_msgs.srv import LoadMap
+        except ImportError:
+            logger.error("nav2_msgs 미설치 — map_server 지도 로드 불가")
+            return None
+
+        client = self._ros.node.create_client(LoadMap, LOAD_MAP_SERVICE)
+        if not client.wait_for_service(timeout_sec=SERVICE_WAIT_SEC):
+            logger.error("map_server 서비스 없음: %s — localization 스택 기동 확인",
+                         LOAD_MAP_SERVICE)
+            return None
+
+        request = LoadMap.Request()
+        request.map_url = os.path.abspath(map_yaml)
+        future = client.call_async(request)
+        import time
+        deadline = time.monotonic() + SERVICE_WAIT_SEC
+        while not future.done() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if not future.done() or future.result() is None:
+            logger.error("map_server 지도 로드 응답 없음: %s", map_yaml)
+            return None
+
+        response = future.result()
+        if getattr(response, "result", None) != LoadMap.Response.RESULT_SUCCESS:
+            logger.error("map_server 지도 로드 실패(result=%s): %s",
+                         getattr(response, "result", None), map_yaml)
+            return None
+        logger.info("map_server 지도 로드 성공: %s", map_yaml)
         return map_yaml

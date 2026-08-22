@@ -16,6 +16,8 @@ export default function App() {
   const [telemetry, setTelemetry] = useState(null);
   const [alerts, setAlerts] = useState([]);
   const [banner, setBanner] = useState(null);   // 경보 인디케이터 (기획서 9장)
+  const [missionMessage, setMissionMessage] = useState("");
+  const [isStarting, setIsStarting] = useState(false);
   const wsRef = useRef(null);
 
   useEffect(() => {
@@ -36,15 +38,30 @@ export default function App() {
     return () => ws.close();
   }, []);
 
-  const startMission = (type) => {
+  const startMission = async (type) => {
     const map_id = type === "PATROL"
       ? (prompt("map_id (Waypoints가 등록된 지도)", "base_A") || undefined)
       : undefined;
-    fetch("/api/missions/start", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ robot_id: 1, type, map_id }),
-    });
+    if (type === "PATROL" && !map_id) {
+      setMissionMessage("PATROL을 시작하려면 map_id가 필요합니다.");
+      return;
+    }
+    setMissionMessage("");
+    setIsStarting(true);
+    try {
+      const response = await fetch("/api/missions/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ robot_id: 1, type, map_id }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "임무 시작에 실패했습니다.");
+      setMissionMessage(`${type} 임무를 시작했습니다. (mission_id: ${data.mission_id})`);
+    } catch (error) {
+      setMissionMessage(error.message);
+    } finally {
+      setIsStarting(false);
+    }
   };
 
   const isCqb = telemetry?.status === "CQB";
@@ -68,8 +85,9 @@ export default function App() {
 
       <div style={{ display: "flex", gap: 12, marginBottom: 12, alignItems: "center" }}>
         <h2 style={{ color: "#e8edf8", margin: 0 }}>TARC-V C2</h2>
-        <button onClick={() => startMission("PATROL")}>PATROL 시작</button>
-        <button onClick={() => startMission("CQB")}>CQB 시작</button>
+        <button disabled={isStarting} onClick={() => startMission("PATROL")}>PATROL 시작</button>
+        <button disabled={isStarting} onClick={() => startMission("CQB")}>CQB 시작</button>
+        {missionMessage && <small style={{ color: "#ffd166" }}>{missionMessage}</small>}
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 12 }}>

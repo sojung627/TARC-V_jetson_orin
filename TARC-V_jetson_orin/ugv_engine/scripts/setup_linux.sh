@@ -29,16 +29,17 @@ sudo apt-get install -y python3-pip python3-opencv python3-yaml python3-numpy \
   v4l-utils
 
 # 파이썬 의존 — 시스템 파이썬 직접 설치 (kiosk "가상환경 제거" 방침 준용)
-# ⚠opencv-python은 위 이유로 제외하고 나머지만 설치한다
+# ⚠opencv-python은 위 이유로 제외하고, requirements.txt의 나머지만 설치한다
 if [ -d "wheelhouse" ]; then
   echo "[INFO] 오프라인 wheelhouse 설치"
-  pip3 install --no-index --find-links wheelhouse pyyaml websocket-client
+  pip3 install --no-index --find-links wheelhouse \
+    -r <(grep -v '^opencv-python' requirements.txt)
 else
-  pip3 install pyyaml websocket-client
+  pip3 install -r <(grep -v '^opencv-python' requirements.txt)
 fi
 
 echo "[INFO] (선택) 온보드 추론 — config_onboard.yaml 사용 시:"
-echo "       ultralytics + Jetson용 PyTorch(NVIDIA 배포 wheel) 필요."
+echo "       onnxruntime 또는 ultralytics + Jetson용 PyTorch(NVIDIA 배포 wheel) 필요."
 echo "       https://developer.download.nvidia.com/compute/redist/jp/ 의"
 echo "       JetPack 버전에 맞는 torch를 먼저 설치한 뒤: pip3 install ultralytics"
 

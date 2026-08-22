@@ -30,6 +30,7 @@ nav:
   max_speed_mps: 0.5
   waypoint_reach_radius_m: 0.3
   patrol_loop: true
+  max_retries: 5
   home_x_m: 0.0
   home_y_m: 0.0
 
@@ -51,8 +52,8 @@ failsafe:
 
 vision:
   onboard_enabled: true        # ★이 판의 유일한 정체성 — 기체 자체 추론 ON
-  backend: ultralytics         # ⚠AGPL — 자체 학습 모델(onnx) 완성 시 교체 권장
-  model_path: models/weights/yolov8n.pt   # scripts/download_weights.py가 받는다
+  backend: onnx                # ONNX Runtime 기반 자체 학습 모델
+  model_path: models/weights/model.onnx
   device: cuda                 # Orin GPU
   imgsz: 640
   infer_fps: 10
@@ -60,6 +61,7 @@ vision:
   alert_cooldown_sec: 10.0
   class_map:
     person: PERSON
+    weapon: WEAPON
 
 comms:
   c2_host: "192.168.0.10"
@@ -69,6 +71,8 @@ comms:
   telemetry_hz: 5
   frame_send_fps: 5            # 온보드 켜도 프레임 채널은 유지 — 관제측 교차 검증
   jpeg_quality: 80
+  webrtc_retry_sec: 3.0
+  webrtc_max_retry_sec: 30.0
   patrol_video_enabled: true   # PATROL 상시 송출 — 주석은 config.yaml 참고
 
 logging:

@@ -4,6 +4,7 @@ pyyaml>=6.0
 numpy>=1.24,<2.0
 opencv-python>=4.8          # 타깃에서 시스템 opencv(python3-opencv)로 대체 가능
 websocket-client>=1.6       # telemetry/command/frames WS 클라이언트
+onnxruntime>=1.17           # ONNX 추론
 
 # --- 선택 의존 (없어도 엔진은 기동한다 — 해당 기능만 꺼짐) ---
 # aiortc>=1.6               # CQB WebRTC 송출(video_streamer) — Phase 3에서 검증

@@ -40,6 +40,10 @@ class FrameSender:
         self._thread = None
         self.is_running = False
         self._is_active = False
+        self.connection_status = "disconnected"
+        self.last_connected_at = None
+        self.reconnect_count = 0
+        self.last_error = None
 
     def set_active(self, active):
         """PATROL 진입/이탈 시 상태기가 켜고 끈다."""
@@ -58,6 +62,8 @@ class FrameSender:
         try:
             import websocket
         except ImportError:
+            self.connection_status = "unavailable"
+            self.last_error = "websocket-client 미설치"
             logger.error("websocket-client 미설치 — 프레임 채널 불가")
             return
         import cv2
@@ -67,7 +73,12 @@ class FrameSender:
                 continue
             ws = None
             try:
+                self.connection_status = "connecting"
+                self.reconnect_count += 1
                 ws = websocket.create_connection(self._url, timeout=WS_TIMEOUT_SEC)
+                self.connection_status = "connected"
+                self.last_connected_at = time.time()
+                self.last_error = None
                 logger.info("frames 연결: %s", self._url)
                 while self.is_running and self._is_active:
                     started = time.monotonic()
@@ -81,7 +92,9 @@ class FrameSender:
                     elapsed = time.monotonic() - started
                     time.sleep(max(0.0, self._interval_sec - elapsed))
             except Exception as exc:
-                logger.debug("frames 링크 재접속 대기: %s", exc)
+                self.last_error = str(exc)
+                self.connection_status = "reconnecting"
+                logger.warning("frames 링크 오류 (재접속 예정): %s", exc)
             finally:
                 if ws is not None:
                     try:
@@ -94,5 +107,6 @@ class FrameSender:
 
     def stop(self):
         self.is_running = False
+        self.connection_status = "stopped"
         if self._thread is not None:
             self._thread.join(timeout=2.0)

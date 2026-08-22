@@ -36,6 +36,23 @@ SUPERVISOR_HZ = 10
 CAMERA_OPEN_RETRY_SEC = 3.0
 
 
+def _connection_snapshot(module):
+    """모듈 연결 상태를 telemetry에 실을 수 있는 dict로 변환한다."""
+    if module is None:
+        return {
+            "status": "not_started",
+            "last_connected_at": None,
+            "reconnect_count": 0,
+            "last_error": None,
+        }
+    return {
+        "status": getattr(module, "connection_status", "unknown"),
+        "last_connected_at": getattr(module, "last_connected_at", None),
+        "reconnect_count": getattr(module, "reconnect_count", 0),
+        "last_error": getattr(module, "last_error", None),
+    }
+
+
 class PipelineState:
     """조립 결과 보유 + 외부 접점 (main.py의 창 루프·종료가 쓴다)."""
 
@@ -74,11 +91,15 @@ def _start_camera_with_retry(config, state):
     """카메라 기동 — 첫 오픈 실패 시 자동 재연결 반복 (기획서 4.1)."""
     def _try_start():
         while state.is_running:
+            camera = CameraStream(config)
+            state.camera = camera
             try:
-                state.camera = CameraStream(config).start()
-                state.register(state.camera)
+                camera.start()
+                state.register(camera)
                 return
             except RuntimeError as exc:
+                camera.connection_status = "error"
+                camera.last_error = str(exc)
                 logger.warning("카메라 오픈 실패 — %.0f초 후 재시도: %s",
                                CAMERA_OPEN_RETRY_SEC, exc)
                 time.sleep(CAMERA_OPEN_RETRY_SEC)
@@ -95,6 +116,7 @@ class OnboardVisionWorker:
 
     def __init__(self, config, state, telemetry):
         vision_cfg = config["vision"]
+        self._jpeg_quality = config["comms"]["jpeg_quality"]
         self._interval_sec = 1.0 / vision_cfg.get("infer_fps", 2)
         self._robot_id = config["robot"]["robot_id"]
         self._state = state
@@ -124,7 +146,8 @@ class OnboardVisionWorker:
                 detections = self._detector.detect(frame)
                 for alert in self._filter.update(detections, time.monotonic()):
                     ok, jpeg = cv2.imencode(".jpg", frame,
-                                            [cv2.IMWRITE_JPEG_QUALITY, 80])
+                                            [cv2.IMWRITE_JPEG_QUALITY,
+                                             self._jpeg_quality])
                     self._telemetry.send_alert({
                         "robot_id": self._robot_id,
                         "threat_type": alert["label"],
@@ -158,6 +181,16 @@ def run_pipeline(config):
     slam = SlamInterface(config, ros)
     nav = NavController(config, ros)
     teleop = TeleopController(config, ros.publish_cmd_vel)
+    telemetry = None
+    frame_sender = None
+    video = None
+    command = None
+
+    def _on_navigation_failed(reason):
+        logger.error("항법 실패 — ERROR 전환: %s", reason)
+        mission.request_mode(RobotStatus.ERROR)
+
+    nav.on_navigation_failed = _on_navigation_failed
 
     def _state_snapshot():
         pose = slam.get_pose() or (None, None, None)
@@ -168,6 +201,13 @@ def run_pipeline(config):
             "x": pose[0], "y": pose[1], "yaw": pose[2],
             "status": mission.current_status,
             "battery_level": None if battery_pct is None else round(battery_pct),
+            "connection": {
+                "camera": _connection_snapshot(state.camera),
+                "c2_telemetry": _connection_snapshot(telemetry),
+                "c2_command": _connection_snapshot(command),
+                "vision_frames": _connection_snapshot(frame_sender),
+                "webrtc": _connection_snapshot(video),
+            },
         }
 
     telemetry = state.register(TelemetrySender(config, _state_snapshot).start())
@@ -251,6 +291,10 @@ def run_pipeline(config):
             logger.error("PATROL 시작 거부 — 웨이포인트 없음 (map_id=%s). "
                          "C2에서 경로 저장(POST /api/waypoints) 후 재시도", map_id)
             return
+        if mission_type == MissionType.PATROL:
+            if slam.load_map(map_id) is None:
+                logger.error("PATROL 시작 거부 — 지도 로드 실패 (map_id=%s)", map_id)
+                return
         pending["waypoints"] = waypoints
         pending["map_id"] = map_id
         mission.mission_id = mission_id

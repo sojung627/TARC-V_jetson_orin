@@ -32,6 +32,10 @@ class TelemetrySender:
         self._thread = None
         self.is_running = False
         self.is_link_ok = False   # 페일세이프의 링크 관측 접점
+        self.connection_status = "disconnected"
+        self.last_connected_at = None
+        self.reconnect_count = 0
+        self.last_error = None
 
     def start(self):
         self.is_running = True
@@ -40,29 +44,64 @@ class TelemetrySender:
         return self
 
     def send_alert(self, alert_event):
-        """온보드 추론 경보를 큐에 싣는다 — 다음 송신 주기에 나간다."""
+        """온보드 추론 경보를 큐에 싣는다 — 재접속 후에도 전송을 유지한다."""
+        self._enqueue_alert({"type": "alert", **alert_event})
+
+    def _enqueue_alert(self, message):
+        """경보 큐를 100개로 제한하고, 초과 시 가장 오래된 경보를 버린다."""
         try:
-            self._out_queue.put_nowait({"type": "alert", **alert_event})
+            self._out_queue.put_nowait(message)
         except queue.Full:
-            logger.warning("경보 큐 가득 — 오래된 경보 유실 가능")
+            try:
+                self._out_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._out_queue.put_nowait(message)
+            except queue.Full:
+                logger.warning("경보 큐 가득 — 새 경보도 저장하지 못함")
+            else:
+                logger.warning("경보 큐 가득 — 가장 오래된 경보를 버림")
+
+    def _send_pending_alerts(self, ws):
+        """대기 경보를 전송한다. 실패한 경보는 재접속 후 다시 전송한다."""
+        while self.is_running:
+            try:
+                message = self._out_queue.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                ws.send(json.dumps(message, ensure_ascii=False))
+            except Exception:
+                self._enqueue_alert(message)
+                raise
 
     def _run(self):
         try:
             import websocket
         except ImportError:
+            self.connection_status = "unavailable"
+            self.last_error = "websocket-client 미설치"
             logger.error("websocket-client 미설치 — 텔레메트리 불가 "
                          "(pip install websocket-client)")
             return
         while self.is_running:
             ws = None
             try:
+                self.connection_status = "connecting"
+                self.reconnect_count += 1
                 ws = websocket.create_connection(self._url, timeout=WS_TIMEOUT_SEC)
                 self.is_link_ok = True
+                self.connection_status = "connected"
+                self.last_connected_at = time.time()
+                self.last_error = None
                 logger.info("telemetry 연결: %s", self._url)
                 self._send_loop(ws)
             except Exception as exc:
+                self.last_error = str(exc)
+                self.connection_status = "reconnecting"
                 if self.is_link_ok:   # 연결돼 있다가 끊긴 시점만 경고
-                    logger.warning("telemetry 링크 끊김: %s", exc)
+                    logger.warning("telemetry 링크 끊김 (재접속 예정): %s", exc)
                 self.is_link_ok = False
             finally:
                 if ws is not None:
@@ -81,12 +120,12 @@ class TelemetrySender:
             started = time.monotonic()
             state = self._state_provider()
             ws.send(json.dumps({"type": "telemetry", **state}, ensure_ascii=False))
-            while not self._out_queue.empty():
-                ws.send(json.dumps(self._out_queue.get_nowait(), ensure_ascii=False))
+            self._send_pending_alerts(ws)
             elapsed = time.monotonic() - started
             time.sleep(max(0.0, self._interval_sec - elapsed))
 
     def stop(self):
         self.is_running = False
+        self.connection_status = "stopped"
         if self._thread is not None:
             self._thread.join(timeout=2.0)

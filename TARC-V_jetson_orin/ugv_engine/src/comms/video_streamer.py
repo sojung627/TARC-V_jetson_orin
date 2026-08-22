@@ -10,6 +10,7 @@ comms.webrtc_signal_url = 미디어 서버(MediaMTX)의 WHIP 엔드포인트
 """
 import asyncio
 import threading
+import time
 import urllib.request
 
 from src.utils.logger import get_logger
@@ -21,12 +22,20 @@ class VideoStreamer:
     """CQB WebRTC 송출기 — start_stream / stop_stream (기획서 6.3)."""
 
     def __init__(self, config, frame_provider):
+        comms_cfg = config["comms"]
         self._signal_url = config["comms"]["webrtc_signal_url"]
+        self._retry_sec = comms_cfg.get("webrtc_retry_sec", 3.0)
+        self._max_retry_sec = comms_cfg.get("webrtc_max_retry_sec", 30.0)
         self._frame_provider = frame_provider   # fn() -> BGR ndarray | None
         self._thread = None
         self._loop = None
         self._pc = None
+        self._stop_event = threading.Event()
         self.is_streaming = False
+        self.connection_status = "disconnected"
+        self.last_connected_at = None
+        self.reconnect_count = 0
+        self.last_error = None
 
     def start_stream(self):
         if self.is_streaming:
@@ -34,10 +43,14 @@ class VideoStreamer:
         try:
             import aiortc  # noqa: F401 — 설치 확인만
         except ImportError:
+            self.connection_status = "unavailable"
+            self.last_error = "aiortc 미설치"
             logger.warning("aiortc 미설치 — WebRTC 송출 생략 (CQB 조종은 계속 동작. "
                            "pip install aiortc 후 재기동)")
             return False
+        self._stop_event.clear()
         self.is_streaming = True
+        self.connection_status = "connecting"
         self._thread = threading.Thread(target=self._run_loop, daemon=True)
         self._thread.start()
         logger.info("WebRTC 송출 시작 — 시그널링 %s", self._signal_url)
@@ -45,6 +58,8 @@ class VideoStreamer:
 
     def stop_stream(self):
         self.is_streaming = False
+        self.connection_status = "stopped"
+        self._stop_event.set()
         if self._loop is not None:
             self._loop.call_soon_threadsafe(self._loop.stop)
         if self._thread is not None:
@@ -57,17 +72,36 @@ class VideoStreamer:
     def _run_loop(self):
         self._loop = asyncio.new_event_loop()
         asyncio.set_event_loop(self._loop)
+        retry_sec = self._retry_sec
         try:
-            self._loop.run_until_complete(self._connect())
-            self._loop.run_forever()
-        except Exception:
-            logger.exception("WebRTC 루프 종료 (실기 검증 항목 — docs/TODO.md)")
+            while self.is_streaming:
+                try:
+                    self.reconnect_count += 1
+                    self._loop.run_until_complete(self._connect())
+                    self.connection_status = "connected"
+                    self.last_connected_at = time.time()
+                    self.last_error = None
+                    if self.is_streaming:
+                        self._loop.run_forever()
+                except Exception as exc:
+                    self.last_error = str(exc)
+                    self.connection_status = "reconnecting"
+                    logger.warning("WebRTC 연결/송출 실패: %s", exc)
+                finally:
+                    if self._pc is not None:
+                        self._loop.run_until_complete(self._pc.close())
+                        self._pc = None
+
+                if self.is_streaming:
+                    logger.warning("WebRTC %.1f초 후 재접속", retry_sec)
+                    self._stop_event.wait(retry_sec)
+                    retry_sec = min(retry_sec * 2, self._max_retry_sec)
         finally:
-            if self._pc is not None:
-                self._loop.run_until_complete(self._pc.close())
             self._loop.close()
             self._loop = None
             self.is_streaming = False
+            if self.connection_status != "stopped":
+                self.connection_status = "disconnected"
 
     async def _connect(self):
         from aiortc import RTCPeerConnection, RTCSessionDescription, VideoStreamTrack
@@ -96,6 +130,14 @@ class VideoStreamer:
                 return frame
 
         self._pc = RTCPeerConnection()
+
+        @self._pc.on("connectionstatechange")
+        async def _on_connection_state_change():
+            state = self._pc.connectionState
+            if state in ("failed", "disconnected", "closed"):
+                logger.warning("WebRTC 연결 상태 변경: %s", state)
+                self._loop.call_soon_threadsafe(self._loop.stop)
+
         self._pc.addTrack(PipelineVideoTrack())
         offer = await self._pc.createOffer()
         await self._pc.setLocalDescription(offer)

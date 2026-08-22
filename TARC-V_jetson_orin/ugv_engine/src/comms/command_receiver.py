@@ -9,6 +9,7 @@ type 없는 {"linear_x", "angular_z"}도 cmd_vel로 받는다 — PDF 8.3 원문
 재접속 루프 내장 — 콜백 등록: on_mission_start / on_mode_change / on_cmd_vel.
 """
 import json
+import math
 import threading
 import time
 
@@ -18,6 +19,8 @@ logger = get_logger("comms")
 
 RECONNECT_INTERVAL_SEC = 2.0
 WS_TIMEOUT_SEC = 3.0
+MISSION_TYPES = {"PATROL", "CQB"}
+ROBOT_MODES = {"IDLE", "PATROL", "CQB", "RETURN", "ERROR"}
 
 
 class CommandReceiver:
@@ -29,6 +32,10 @@ class CommandReceiver:
         self._callbacks = {"mission_start": [], "mode_change": [], "cmd_vel": []}
         self._thread = None
         self.is_running = False
+        self.connection_status = "disconnected"
+        self.last_connected_at = None
+        self.reconnect_count = 0
+        self.last_error = None
 
     def on_mission_start(self, fn):
         """fn(mission_type, mission_id, map_id, waypoints)"""
@@ -52,12 +59,19 @@ class CommandReceiver:
         try:
             import websocket
         except ImportError:
+            self.connection_status = "unavailable"
+            self.last_error = "websocket-client 미설치"
             logger.error("websocket-client 미설치 — 명령 수신 불가")
             return
         while self.is_running:
             ws = None
             try:
+                self.connection_status = "connecting"
+                self.reconnect_count += 1
                 ws = websocket.create_connection(self._url, timeout=WS_TIMEOUT_SEC)
+                self.connection_status = "connected"
+                self.last_connected_at = time.time()
+                self.last_error = None
                 logger.info("command 연결: %s", self._url)
                 ws.settimeout(1.0)   # 수신 대기 중에도 stop()이 먹히게
                 while self.is_running:
@@ -70,7 +84,9 @@ class CommandReceiver:
                     if raw:
                         self._dispatch(raw)
             except Exception as exc:
-                logger.debug("command 링크 재접속 대기: %s", exc)
+                self.last_error = str(exc)
+                self.connection_status = "reconnecting"
+                logger.warning("command 링크 오류 (재접속 예정): %s", exc)
             finally:
                 if ws is not None:
                     try:
@@ -92,20 +108,71 @@ class CommandReceiver:
         if msg_type is None and "linear_x" in msg:
             msg_type = "cmd_vel"   # PDF 8.3 원문 형태 호환
         if msg_type == "cmd_vel":
-            for fn in self._callbacks["cmd_vel"]:
-                fn(float(msg.get("linear_x", 0.0)), float(msg.get("angular_z", 0.0)))
+            linear_x = self._number(msg.get("linear_x", 0.0), "linear_x")
+            angular_z = self._number(msg.get("angular_z", 0.0), "angular_z")
+            if linear_x is None or angular_z is None:
+                return
+            self._notify("cmd_vel", linear_x, angular_z)
         elif msg_type == "mission_start":
-            waypoints = [tuple(w) for w in msg.get("waypoints", [])]
-            for fn in self._callbacks["mission_start"]:
-                fn(msg.get("mission_type"), msg.get("mission_id"),
-                   msg.get("map_id"), waypoints)
+            mission_type = msg.get("mission_type")
+            if mission_type not in MISSION_TYPES:
+                logger.warning("잘못된 mission_type=%r — 명령 무시", mission_type)
+                return
+            waypoints = self._waypoints(msg.get("waypoints", []))
+            if waypoints is None:
+                return
+            self._notify("mission_start", mission_type, msg.get("mission_id"),
+                         msg.get("map_id"), waypoints)
         elif msg_type == "mode_change":
-            for fn in self._callbacks["mode_change"]:
-                fn(msg.get("mode"))
+            mode = msg.get("mode")
+            if mode not in ROBOT_MODES:
+                logger.warning("잘못된 mode=%r — 명령 무시", mode)
+                return
+            self._notify("mode_change", mode)
         else:
             logger.warning("미지원 명령 type=%r — 무시", msg_type)
 
+    @staticmethod
+    def _number(value, field_name):
+        """유한한 숫자만 명령 값으로 허용한다."""
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            logger.warning("%s는 숫자여야 함: %r — 명령 무시", field_name, value)
+            return None
+        number = float(value)
+        if not math.isfinite(number):
+            logger.warning("%s는 유한한 숫자여야 함: %r — 명령 무시", field_name, value)
+            return None
+        return number
+
+    @classmethod
+    def _waypoints(cls, values):
+        """웨이포인트를 (sequence_order, x, y) 튜플 목록으로 검증한다."""
+        if not isinstance(values, list):
+            logger.warning("waypoints는 배열이어야 함 — 명령 무시")
+            return None
+        waypoints = []
+        for index, waypoint in enumerate(values):
+            if not isinstance(waypoint, (list, tuple)) or len(waypoint) != 3:
+                logger.warning("waypoints[%d] 형식 오류 — 명령 무시", index)
+                return None
+            sequence = cls._number(waypoint[0], f"waypoints[{index}].sequence_order")
+            coord_x = cls._number(waypoint[1], f"waypoints[{index}].coord_x")
+            coord_y = cls._number(waypoint[2], f"waypoints[{index}].coord_y")
+            if sequence is None or coord_x is None or coord_y is None:
+                return None
+            waypoints.append((int(sequence), coord_x, coord_y))
+        return waypoints
+
+    def _notify(self, callback_type, *args):
+        """콜백 하나의 오류가 WebSocket 수신 루프를 끊지 않게 한다."""
+        for fn in self._callbacks[callback_type]:
+            try:
+                fn(*args)
+            except Exception:
+                logger.exception("%s 명령 콜백 처리 실패 — 연결은 유지", callback_type)
+
     def stop(self):
         self.is_running = False
+        self.connection_status = "stopped"
         if self._thread is not None:
             self._thread.join(timeout=2.0)
